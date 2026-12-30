@@ -1,5 +1,6 @@
 using TirelessDuty.Core;
 using TirelessDuty.Driving;
+using TirelessDuty.Game;
 using TirelessDuty.Plugins;
 
 namespace TirelessDuty.Chores;
@@ -41,5 +42,5 @@ internal sealed class ChoreBook
 
     public Chore this[ChoreKind kind] => this.chores[kind];
 
-    public Queue<Chore> Due(ChoreTime time, int runs) => new(ChoreList.Due(this.config.Chores, time, runs).Select(x => this[x]));
+    public Queue<Chore> Due(ChoreTime time, int runs) => new(ChoreList.Due(this.config.Chores, time, runs, Player.FreeSlots).Select(x => this[x]));
 }

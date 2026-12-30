@@ -48,6 +48,9 @@ public sealed class ChoreSetting
 
     /// <summary>Between duties only once every this many of them.</summary>
     public int Every { get; set; } = 1;
+
+    /// <summary>Only with fewer free slots in the bags than this. Zero is for always.</summary>
+    public int SlotsBelow { get; set; }
 }
 
 /// <summary>The player's list, which also is the order.</summary>
@@ -65,8 +68,9 @@ public static class ChoreList
     }
 
     /// <param name="runs">How many duties are over.</param>
-    public static IReadOnlyList<ChoreKind> Due(IEnumerable<ChoreSetting> list, ChoreTime time, int runs) =>
+    /// <param name="freeSlots">In the bags.</param>
+    public static IReadOnlyList<ChoreKind> Due(IEnumerable<ChoreSetting> list, ChoreTime time, int runs, int freeSlots) =>
     [
-        .. list.Where(x => (x.Times & time) != 0 && (time != ChoreTime.Between || runs % Math.Max(x.Every, 1) == 0)).Select(x => x.Kind),
+        .. list.Where(x => (x.Times & time) != 0 && (time != ChoreTime.Between || runs % Math.Max(x.Every, 1) == 0) && (x.SlotsBelow <= 0 || freeSlots < x.SlotsBelow)).Select(x => x.Kind),
     ];
 }

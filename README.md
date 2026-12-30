@@ -81,16 +81,22 @@ A path can only send commands for your own actions, a few gestures, and the plug
 | `run sastasha unrestricted 5` | one duty. `support`, `trust`, `squadron`, `unrestricted` or `players`, and the number of runs |
 | `run leveling trust 90` | the best dungeon each time, until that level |
 | `run leveling all 90` | the same with all jobs |
+| `queue sastasha players` | only queues and accepts |
 | `daily` | today's roulettes |
 | `here` | plays the duty you are in |
 | `skip` | leaves out the current step |
 | `do repair` | a single chore. `do` alone lists them |
 | `cards` | opens card packs, learns the cards and sells the others |
 | `profile Default` | switches to a profile |
+| `set LeaveDelay 10` | changes a setting, also in a macro. `set` alone lists them |
 | `flag` | walks to the flag on the map |
 | `target` | copies the number of your target, for a path |
-| `overlay`, `board` | the small window, the map of the Crucible |
+| `overlay`, `board` | the small window (also `overlay lock` and `overlay plain`), the map of the Crucible |
 | `duties`, `chores`, `paths`, `history`, `log`, `settings` | opens that page |
+
+## Not there
+
+The windows are in English only. AutoDuty also has other languages.
 
 ## Before you use it with real players
 

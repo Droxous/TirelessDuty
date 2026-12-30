@@ -22,7 +22,9 @@ public sealed class Plugin : IDalamudPlugin
         ("here", "Play the duty you are in"),
         ("stop", "Stop whatever is running"),
         ("run", $"Run a duty, for example \"{RunRequest.Example}\" \"run leveling 90\" or \"run leveling all 90\""),
+        ("queue", "Only queue for a duty and accept it, for example \"queue sastasha players\""),
         ("pause", "Pause, or go on"),
+        ("set", "Change a setting, for example \"set LeaveDelay 10\". Without a name it lists them"),
         ("skip", "Leave out the current step of the path"),
         ("daily", "Put today's roulettes on the list and start"),
         ("do", "Do a single chore, for example \"do repair\""),
@@ -31,7 +33,7 @@ public sealed class Plugin : IDalamudPlugin
         ("target", "Copy the number of your target, for a path"),
         ("board", "Show or hide the map of the Crucible"),
         ("profile", "Switch to a profile, for example \"profile Default\""),
-        ("overlay", "Show or hide the small window"),
+        ("overlay", "Show or hide the small window. \"overlay lock\" and \"overlay plain\" change it"),
         ("duties", "Open the duties"),
         ("chores", "Open the chores"),
         ("paths", "Open the paths"),
@@ -104,11 +106,54 @@ public sealed class Plugin : IDalamudPlugin
             Say(problem);
     }
 
-    private void RunDuty(string wanted)
+    private void ChangeSetting(string text)
+    {
+        var parts = text.Split(' ', 2, StringSplitOptions.TrimEntries);
+        if (parts[0].Length == 0)
+        {
+            foreach (var line in SettingText.List(Profiles.Settings, this.app.Config))
+                Say(line);
+            return;
+        }
+
+        try
+        {
+            Say(SettingText.Set(Profiles.Settings, this.app.Config, parts[0], parts.Length > 1 ? parts[1] : ""));
+            this.app.ConfigChanged();
+        }
+        catch (FormatException e)
+        {
+            Svc.Chat.PrintError(e.Message, "Tireless Duty");
+        }
+    }
+
+    private void ChangeOverlay(string how)
+    {
+        var config = this.app.Config;
+        switch (how.ToLowerInvariant())
+        {
+            case "":
+                config.ShowOverlay = !config.ShowOverlay;
+                break;
+            case "lock":
+                config.OverlayLocked = !config.OverlayLocked;
+                break;
+            case "plain":
+                config.OverlayPlain = !config.OverlayPlain;
+                break;
+            default:
+                Svc.Chat.PrintError("There are \"overlay\", \"overlay lock\" and \"overlay plain\".", "Tireless Duty");
+                return;
+        }
+
+        this.app.ConfigChanged();
+    }
+
+    private void RunDuty(string wanted, SessionOptions? how = null)
     {
         try
         {
-            if (this.app.Session.Start([RunRequest.Read(wanted, this.app.Catalog.Duties)], this.app.Config.Rules) is { } problem)
+            if (this.app.Session.Start([RunRequest.Read(wanted, this.app.Catalog.Duties)], this.app.Config.Rules, how) is { } problem)
                 Svc.Chat.PrintError(problem, "Tireless Duty");
         }
         catch (FormatException e)
@@ -154,6 +199,12 @@ public sealed class Plugin : IDalamudPlugin
             case "run":
                 this.RunDuty(value);
                 break;
+            case "queue":
+                this.RunDuty(value, new SessionOptions { Bare = true, OnlyQueue = true });
+                break;
+            case "set":
+                this.ChangeSetting(value);
+                break;
             case "skip":
                 if (this.app.Session.PathDriver is { } driver)
                     driver.Skip();
@@ -194,8 +245,7 @@ public sealed class Plugin : IDalamudPlugin
                     Say($"There are the profiles {string.Join(", ", this.app.Profiles.Names)}.");
                 break;
             case "overlay":
-                this.app.Config.ShowOverlay = !this.app.Config.ShowOverlay;
-                this.app.ConfigChanged();
+                this.ChangeOverlay(value);
                 break;
             case "duties":
                 this.main.Open(Page.Duties);

@@ -113,6 +113,8 @@ internal sealed class ChoresPage(App app, Widgets ui)
         Widgets.Wrapped(chore.Description, Theme.Muted);
         if (chore.FindProblem() is { } problem)
             Widgets.Wrapped(problem, Theme.Warning);
+        ui.Number("free slots, and with fewer it is done", setting.SlotsBelow, 0, 140, x => this.Change(() => setting.SlotsBelow = x), setting.SlotsBelow == 0 ? "always" : "",
+            "Before, between and after duties it is left out while your bags have more room. Zero does it always.");
         this.DrawOptions(setting.Kind);
         ImGui.Dummy(ui.S(0, 4));
     }
@@ -162,7 +164,8 @@ internal sealed class ChoresPage(App app, Widgets ui)
                 break;
 
             case ChoreKind.SellCards:
-                this.Number("cards of a kind, and more are sold", this.Config.SellCardsFrom, 1, 99, x => this.Config.SellCardsFrom = x);
+                this.Number("cards at least, so that the way is worth it", this.Config.SellCardsFrom, 1, 999, x => this.Config.SellCardsFrom = x);
+                this.Number("slots that they take at least", this.Config.SellCardStacksFrom, 1, 140, x => this.Config.SellCardStacksFrom = x);
                 break;
 
             case ChoreKind.Deliver:

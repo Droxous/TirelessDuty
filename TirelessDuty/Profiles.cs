@@ -12,7 +12,7 @@ internal sealed class Profiles
     private static readonly JsonSerializerSettings Format = new() { Formatting = Formatting.Indented, ObjectCreationHandling = ObjectCreationHandling.Replace };
 
     /// <summary>What a profile consists of.</summary>
-    private static readonly PropertyInfo[] Settings =
+    public static readonly PropertyInfo[] Settings =
         [.. typeof(Configuration).GetProperties().Where(x => x.CanWrite && x.GetCustomAttribute<SharedAttribute>() is null)];
 
     private readonly Configuration config;
