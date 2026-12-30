@@ -436,6 +436,66 @@ public class PathRunnerTests
         Assert.Equal(1, runner.Index);
     }
 
+    [Fact]
+    public void ARaiseBesideTheBossDoesNotDefeatIt()
+    {
+        this.world.Enemies = 1;
+        var runner = Run(At(5, StepKind.Boss), Move(9));
+        this.world.InCombat = this.world.InBossFight = true;
+        this.world.Play(runner, 5);
+        this.world.IsDead = true;
+        this.world.InCombat = this.world.InBossFight = false;
+        this.world.Play(runner, 5);
+        this.world.IsDead = false;
+        this.world.Position = new Vector3(20, 0, 0);
+        this.world.Log.Clear();
+        this.world.Play(runner, 30);
+        Assert.Equal(0, runner.Index);
+        Assert.Equal("engage", this.world.Log[^1]);
+    }
+
+    [Theory]
+    [InlineData(StepKind.Move)]
+    [InlineData(StepKind.Boss)]
+    [InlineData(StepKind.Interact, "5")]
+    [InlineData(StepKind.Treasure)]
+    [InlineData(StepKind.KillInRange, "10")]
+    [InlineData(StepKind.Wait, "100")]
+    public void AFightWithNobodyLeftDoesNotLastForever(StepKind kind, params string[] args)
+    {
+        this.world.InCombat = true;
+        Assert.Equal(RunnerState.Done, this.world.Play(Run(At(3, kind, args), Move(9)), 400));
+    }
+
+    [Fact]
+    public void ABossThatIsOutOfReachIsNotDefeated()
+    {
+        this.world.InCombat = this.world.InBossFight = true;
+        var runner = Run(At(5, StepKind.Boss), Move(9));
+        this.world.Play(runner, 5);
+        this.world.InBossFight = false;
+        this.world.Play(runner, 120);
+        Assert.Equal(0, runner.Index);
+    }
+
+    [Theory]
+    [InlineData(true, 2)]
+    [InlineData(false, 1)]
+    public void ADoorThatStayedClosedIsUsedAgain(bool canBeUsed, int uses)
+    {
+        this.world.Objects[5] = new WorldObject(default, true, 0, 0);
+        this.world.Unreachable.Add(3);
+        var runner = Run(Synced with { ReturnSteps = 3 }, At(1, StepKind.Interact, "5"), Move(2), Move(3));
+        this.world.Play(runner, 21);
+        if (canBeUsed)
+            this.world.OnInteract = x => x.Unreachable.Clear();
+        else
+            this.world.Objects.Remove(5);
+        this.world.Play(runner, 60);
+        Assert.Equal(uses, this.world.Log.Count(x => x == "use 5"));
+        Assert.Equal(canBeUsed, runner.Problem is null);
+    }
+
     [Theory]
     [InlineData(3, 2)]
     [InlineData(1, 1)]
