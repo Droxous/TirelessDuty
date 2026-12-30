@@ -76,6 +76,33 @@ public class ComboLeaseTests
     }
 
     [Fact]
+    public void AsksAgainWhenItWasNotReadyYet()
+    {
+        this.combo.IsMissing = true;
+        Assert.False(this.lease.Start(4));
+        for (var i = 0; i < 20; i++)
+            this.lease.Keep();
+        this.combo.IsMissing = false;
+        this.lease.Keep();
+        Assert.True(this.lease.IsHeld);
+        Assert.True(this.combo.IsOn);
+    }
+
+    [Fact]
+    public void StopsAskingWhoeverRefuses()
+    {
+        this.combo.IsBlocked = true;
+        this.lease.Start(4);
+        for (var i = 0; i < 20; i++)
+            this.lease.Keep();
+        Assert.Equal(5, this.combo.Calls.Count(x => x == "register"));
+        this.lease.Stop();
+        this.combo.IsBlocked = false;
+        this.lease.Keep();
+        Assert.False(this.lease.IsHeld);
+    }
+
+    [Fact]
     public void SaysWhenItIsRefused()
     {
         this.combo.IsBlocked = true;
