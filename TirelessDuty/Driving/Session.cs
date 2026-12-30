@@ -1348,7 +1348,7 @@ internal sealed class Session : IDisposable
                     runner.StartAt(first);
                 else if (Svc.DutyState.IsDutyStarted)
                     runner.StartNear(Player.Position);
-                this.driver = new PathDriver(runner, path.Path, this.world, this.character, !this.options.IsMember, this.mode == EntryMode.Matched, this.config.PullByHealer);
+                this.driver = new PathDriver(runner, path.Path, this.world, this.character, !this.options.IsMember, this.mode == EntryMode.Matched, this.config.PullByHealer, style.WallToWall);
                 this.Write($"Using the path {path.Path.Name}");
                 break;
             case DriveMode.Follow:

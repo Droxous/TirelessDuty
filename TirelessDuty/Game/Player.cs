@@ -1,10 +1,13 @@
 using System.Numerics;
 using Dalamud.Game.ClientState.Conditions;
+using Dalamud.Game.ClientState.Objects.Enums;
+using Dalamud.Game.ClientState.Objects.Types;
 using FFXIVClientStructs.FFXIV.Client.Game;
 using FFXIVClientStructs.FFXIV.Client.Game.Group;
 using FFXIVClientStructs.FFXIV.Client.Game.UI;
 using FFXIVClientStructs.FFXIV.Client.UI.Agent;
 using TirelessDuty.Core;
+using TirelessDuty.Driving;
 
 namespace TirelessDuty.Game;
 
@@ -15,6 +18,9 @@ internal static unsafe class Player
     private const uint MateriaAction = 14;
     private const uint DismountAction = 23;
     private const uint FullCondition = 30000;
+
+    /// <summary>An enemy farther from an NPC than this isn't the one it fights.</summary>
+    private const float FightReach = 30;
 
     /// <summary>Conditions in which the character can't act.</summary>
     private static readonly ConditionFlag[] Busy =
@@ -117,6 +123,21 @@ internal static unsafe class Player
                 Health = x.MaxHP > 0 ? (float)x.CurrentHP / x.MaxHP : 1,
                 Mana = x.MaxMP > 0 ? (float)x.CurrentMP / x.MaxMP : 1,
             })];
+    }
+
+    /// <summary>The game's NPCs that came along: Duty Support, Trust or a squadron.</summary>
+    public static List<Companion> Npcs()
+    {
+        var ids = Svc.Buddies.Select(x => x.EntityId).ToHashSet();
+        var npcs = Svc.Objects.OfType<IBattleNpc>().Where(x => ids.Contains(x.EntityId) || x.BattleNpcKind == BattleNpcSubKind.NpcPartyMember).ToList();
+        if (npcs.Count == 0)
+            return [];
+        var fights = World.Enemies(100).Where(x => x.StatusFlags.HasFlag(StatusFlags.InCombat)).Select(x => x.Position).ToList();
+        return [.. npcs.Select(x => new Companion(x.GameObjectId, JobGroups.RoleOf(x.ClassJob.RowId), x.Position, !x.IsDead)
+        {
+            Health = x.MaxHp > 0 ? (float)x.CurrentHp / x.MaxHp : 1,
+            IsFighting = !x.IsDead && fights.Any(y => Vector3.Distance(x.Position, y) <= FightReach),
+        })];
     }
 
     /// <summary>The condition of the most worn piece of gear, in percent.</summary>
