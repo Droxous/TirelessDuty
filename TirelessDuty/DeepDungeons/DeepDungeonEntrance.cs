@@ -98,7 +98,7 @@ internal sealed class DeepDungeonEntrance(Configuration config, Errands errands)
     }
 
     private static string StartProblem(DeepDungeonSet from) =>
-        $"A new save can't start on floor {from.First}, only on {string.Join(" or ", from.Dungeon.Starts)}.";
+        $"A new save can't start on floor {from.First}, only on {string.Join(", ", from.Dungeon.Starts)}.";
 
     private static void CloseAll()
     {

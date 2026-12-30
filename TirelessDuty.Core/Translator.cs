@@ -17,7 +17,7 @@ public sealed class Translator
     {
         public int Weight { get; } = Parts.Sum(x => x.Length);
 
-        public bool NeedsNumber { get; } = Parts.Sum(x => x.Count(char.IsLetter)) < FewLetters;
+        public bool NeedsNumber { get; } = Parts.Sum(x => x.Count(char.IsLetter)) < FewLetters && !Parts.Any(x => x.Contains(':') || x.Contains('('));
 
         public bool Fits(string[] values) => !this.NeedsNumber || values.Any(x => x.Length > 0 && char.IsDigit(x[0]));
     }

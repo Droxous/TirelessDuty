@@ -161,7 +161,7 @@ internal sealed class PathsPage(App app, Widgets ui)
         var job = Player.JobId;
         if (ImGui.Selectable(Language.Of("All jobs"), isForAll))
             this.Choose(territory, 0, isForAll ? null : stored.Id);
-        if (job != 0 && ImGui.Selectable(Language.Of($"{HistoryPage.JobName(job)} only"), choices?.GetValueOrDefault(job) == stored.Id))
+        if (job != 0 && ImGui.Selectable(Language.Of($"Only for {HistoryPage.JobName(job)}"), choices?.GetValueOrDefault(job) == stored.Id))
             this.Choose(territory, job, choices?.GetValueOrDefault(job) == stored.Id ? null : stored.Id);
     }
 

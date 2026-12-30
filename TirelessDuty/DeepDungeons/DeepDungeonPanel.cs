@@ -15,7 +15,7 @@ internal sealed class DeepDungeonPanel(App app, Widgets ui)
         {
             if (save > 1)
                 ImGui.SameLine();
-            if (!ImGui.RadioButton($"Save {save}", this.Settings.Save == save))
+            if (!ImGui.RadioButton(Language.Of($"Save number {save}"), this.Settings.Save == save))
                 continue;
             this.Settings.Save = save;
             app.ConfigChanged();

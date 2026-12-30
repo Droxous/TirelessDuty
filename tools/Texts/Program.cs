@@ -10,6 +10,13 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 // dotnet run --project tools/Texts            says what is missing or not used any more
 // dotnet run --project tools/Texts -- list    prints all texts as JSON
 // dotnet run --project tools/Texts -- missing de    prints those without a German translation
+
+// Shown by themselves, although they look like something for the program.
+string[] Words =
+[
+    "synced", "unrestricted", "ready", "busy", "always", "off", "passed", "done", "best", "minute", "minutes", "hour", "Works", "Way", "Items", "Degree", "As", "At",
+];
+
 var root = Directory.GetCurrentDirectory();
 var texts = new SortedDictionary<string, string>(StringComparer.Ordinal);
 foreach (var folder in (string[])["TirelessDuty", "TirelessDuty.Core"])
@@ -27,7 +34,7 @@ foreach (var folder in (string[])["TirelessDuty", "TirelessDuty.Core"])
                 InterpolatedStringExpressionSyntax line => Template(line),
                 _ => null,
             };
-            if (text is not null && IsForPeople(text, node, name))
+            if (text is not null && (Words.Contains(text) || IsForPeople(text, node, name)))
                 texts.TryAdd(Visible(text), name);
         }
     }

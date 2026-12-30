@@ -135,9 +135,22 @@ internal sealed class Catalog
     public RouletteInfo? Roulette(uint id) => id <= byte.MaxValue ? this.roulettes.GetValueOrDefault((byte)id) : null;
 
     public string Name(PlanEntry entry) => entry.IsWeekly ? "This week's tomestones" : entry.IsLeveling
-        ? $"{(entry.Mode == EntryMode.Trust ? "Trust leveling" : "Leveling")}{(entry.AllJobs ? " of all jobs" : "")}{(entry.UntilLevel > 0 ? $" to {entry.UntilLevel}" : "")}"
-        : ((entry.IsRoulette ? this.Roulette(entry.Id)?.Name : this.Duty(entry.Id)?.Name) ?? "Unknown duty") +
-          (DeepDungeonFloors.RangeOf(entry) is { } floors && floors.To != floors.From ? $" to floor {floors.To.Last}" : "");
+        ? LevelingName(entry)
+        : DeepDungeonFloors.RangeOf(entry) is { } floors && floors.To != floors.From ? $"{this.Duty(entry.Id)?.Name} to floor {floors.To.Last}"
+        : (entry.IsRoulette ? this.Roulette(entry.Id)?.Name : this.Duty(entry.Id)?.Name) ?? "Unknown duty";
+
+    /// <summary>Whole texts, so that they can be translated.</summary>
+    private static string LevelingName(PlanEntry entry) => (entry.Mode == EntryMode.Trust, entry.AllJobs, entry.UntilLevel) switch
+    {
+        (false, false, 0) => "Leveling",
+        (false, true, 0) => "Leveling of all jobs",
+        (false, false, var level) => $"Leveling to level {level}",
+        (false, true, var level) => $"Leveling of all jobs to level {level}",
+        (true, false, 0) => "Trust leveling",
+        (true, true, 0) => "Trust leveling of all jobs",
+        (true, false, var level) => $"Trust leveling to level {level}",
+        (true, true, var level) => $"Trust leveling of all jobs to level {level}",
+    };
 
     /// <summary>Counts from 0, in the window of the variant dungeons.</summary>
     public static int VariantIndex(DutyInfo duty) => Array.IndexOf(VariantDungeons, duty.TerritoryId);

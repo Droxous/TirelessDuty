@@ -85,7 +85,7 @@ internal sealed class DutiesPage(App app, Widgets ui)
         {
             if (option != options[0])
                 ImGui.SameLine();
-            if (ImGui.RadioButton(RunPage.ModeName(option), this.mode == option))
+            if (ImGui.RadioButton(Language.Of(RunPage.ModeName(option)), this.mode == option))
                 this.mode = option;
             ui.Tooltip(option switch
             {
@@ -137,7 +137,7 @@ internal sealed class DutiesPage(App app, Widgets ui)
         {
             if (option == EntryMode.Trust)
                 ImGui.SameLine();
-            if (ImGui.RadioButton(RunPage.ModeName(option), this.levelWith == option))
+            if (ImGui.RadioButton(Language.Of(RunPage.ModeName(option)), this.levelWith == option))
                 this.levelWith = option;
         }
 

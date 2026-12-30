@@ -136,7 +136,7 @@ internal sealed class CruciblePanel(App app, Widgets ui)
             app.ConfigChanged();
         }
 
-        static string Name(int family) => family == 0 ? "Any family" : $"Only {CrucibleSheets.FamilyName(family)}";
+        static string Name(int family) => family == 0 ? "Any family" : $"Only the family {CrucibleSheets.FamilyName(family)}";
     }
 
     private void DrawFamiliars()

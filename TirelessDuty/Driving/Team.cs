@@ -109,9 +109,9 @@ internal sealed class Team(Configuration config) : IDisposable
         if (members.Count == 0)
             return "Waiting for the team to connect";
         if (members.Where(x => !x.IsInParty).Select(x => x.Who.Name).ToList() is { Count: > 0 } missing)
-            return $"Waiting until {string.Join(" and ", missing)} joined the party";
+            return $"Waiting until {string.Join(", ", missing)} joined the party";
         return members.Where(x => x.State is not { IsFree: true }).Select(x => x.Who.Name).ToList() is { Count: > 0 } busy
-            ? $"Waiting until {string.Join(" and ", busy)} can go on"
+            ? $"Waiting until {string.Join(", ", busy)} can go on"
             : null;
     }
 
