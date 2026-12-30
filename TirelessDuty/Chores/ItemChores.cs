@@ -104,10 +104,13 @@ internal sealed class SellCardsChore(Configuration config, Errands errands) : Ch
 
     public override string? FindProblem() => Catalog.IsQuestDone(UnlockQuest) ? null : "The Gold Saucer isn't unlocked yet.";
 
-    public override bool IsNeeded() => CountCards() is > 0 and var count && count >= config.SellCardsFrom && Cards().Count() >= config.SellCardStacksFrom;
+    public override bool IsNeeded() => CountCards() is > 0 and var count && count >= config.SellCardsFrom && Cards().Count() >= config.SellCardStacksFrom && !this.HasWanted();
 
     public override IEnumerable<Step> Run()
     {
+        // The card trader takes one kind after the other, whatever it is.
+        if (this.HasWanted())
+            throw new RoutineException("One of the cards in your bags is a goal of yours, so none are sold.");
         this.Status = "Going to the Gold Saucer";
         yield return errands.Travel(GoldSaucer, Vendor);
         this.Status = "Selling cards";
@@ -136,6 +139,8 @@ internal sealed class SellCardsChore(Configuration config, Errands errands) : Ch
     }
 
     private static IEnumerable<BagItem> Cards() => Bags.Read(Bags.Own).Where(x => x.Data.ItemUICategory.RowId == UseCardsChore.Cards);
+
+    private bool HasWanted() => config.WantedItems() is var wanted && Cards().Any(x => wanted.Contains(x.Id));
 
     private static int CountCards() => Cards().Sum(x => x.Quantity);
 }

@@ -102,7 +102,7 @@ internal sealed class WeekPage(App app, Widgets ui)
         // What runs out first, and gives the most for the time, comes first.
         var next = bonuses > 0 ? $"{bonuses} roulettes still have a bonus today." :
             tomestones.Have < tomestones.Most ? $"{tomestones.Most - tomestones.Have} limited tomestones are left for this week." :
-            Week.HasJournal && Week.Stickers + wonders.Count(x => x.IsDone) < Week.StickersNeeded ? "Wondrous Tails needs more duties." :
+            Week.HasJournal && Week.Stickers + wonders.Count(x => x.HasSticker) < Week.StickersNeeded ? "Wondrous Tails needs more duties." :
             deliveries > 0 ? $"{deliveries} custom deliveries are left." : null;
         return new Seen(now, bonuses, roulettes.Count, tomestones, deliveries, Week.TribalQuestsLeft, Week.HasJournal, Week.Stickers, wonders, Week.Challenges(), next);
     }

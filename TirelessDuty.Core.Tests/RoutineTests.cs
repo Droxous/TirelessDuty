@@ -92,6 +92,23 @@ public class RoutineTests
         throw new RoutineException("Too bad.");
     }
 
+    [Fact]
+    public void GoesOnAfterSomethingThatMayFail()
+    {
+        IEnumerable<Step> Careful()
+        {
+            yield return Step.Try(this.Guarded(this.Wait(() => false, "Too late.")), this.log.Add);
+            this.log.Add("on");
+            throw new RoutineException("At last.");
+        }
+
+        var routine = new Routine(Careful());
+        Assert.False(this.After(routine, 0));
+        Assert.True(this.After(routine, 6) || this.After(routine, 0));
+        Assert.Equal(["clean", "Too late.", "on"], this.log);
+        Assert.Equal("At last.", routine.Problem);
+    }
+
     private bool After(Routine routine, double seconds)
     {
         this.now = this.now.AddSeconds(seconds);

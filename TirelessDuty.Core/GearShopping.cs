@@ -45,48 +45,54 @@ public static class GearShopping
     /// <summary>Empty when what is for sale isn't enough, since the gil would be gone for nothing.</summary>
     public static List<GearTrip> Plan(IReadOnlyCollection<GearOffer> offers, IReadOnlyDictionary<GearPlace, int> worn, bool hasShield, int target, int budget)
     {
-        var state = worn.ToDictionary();
-        var trips = new List<GearTrip>();
-        while (trips.Count < MostTrips && Average(state, hasShield) < target)
+        var bought = new Dictionary<GearPlace, GearOffer>();
+        var visited = new List<uint>();
+        int Reached(Dictionary<GearPlace, GearOffer> with) => Average(Worn(worn, with), hasShield);
+        while (visited.Count < MostTrips && Reached(bought) < target)
         {
-            var best = offers.GroupBy(x => x.Vendor).Select(x => Visit(x.Key, [.. x], state, hasShield, target, budget)).Where(x => x.Trip.Buys.Count > 0)
-                .OrderByDescending(x => Math.Min(Average(x.After, hasShield), target)).ThenBy(x => x.Trip.Cost).ThenBy(x => x.Trip.Vendor).FirstOrDefault();
-            if (best.Trip is null)
+            var best = offers.GroupBy(x => x.Vendor).Where(x => !visited.Contains(x.Key))
+                .Select(x => (Vendor: x.Key, After: Visit([.. x], worn, bought, hasShield, target, budget))).Where(x => Cost(x.After) != Cost(bought) || Reached(x.After) > Reached(bought))
+                .OrderByDescending(x => Math.Min(Reached(x.After), target)).ThenBy(x => Cost(x.After)).ThenBy(x => x.Vendor).FirstOrDefault();
+            if (best.After is null)
                 return [];
-            trips.Add(best.Trip);
-            state = best.After;
-            // Of a unique piece the game allows only one.
-            offers = [.. offers.Where(x => !x.IsUnique || !best.Trip.Buys.Contains(x))];
-            budget -= best.Trip.Cost;
+            visited.Add(best.Vendor);
+            bought = best.After;
         }
 
-        return Average(state, hasShield) >= target ? trips : [];
+        return Reached(bought) < target ? [] :
+            [.. visited.Select(x => new GearTrip(x, [.. bought.OrderBy(y => y.Key).Select(y => y.Value).Where(y => y.Vendor == x)])).Where(x => x.Buys.Count > 0)];
     }
 
-    private static (GearTrip Trip, Dictionary<GearPlace, int> After) Visit(uint vendor, List<GearOffer> offers, Dictionary<GearPlace, int> worn, bool hasShield, int target, int budget)
+    /// <summary>What would be bought in the end, by the place where it is worn.</summary>
+    private static Dictionary<GearPlace, GearOffer> Visit(List<GearOffer> offers, IReadOnlyDictionary<GearPlace, int> worn, Dictionary<GearPlace, GearOffer> before, bool hasShield, int target, int budget)
     {
-        var state = worn.ToDictionary();
-        var buys = new List<GearOffer>();
-        while (Average(state, hasShield) < target)
+        var bought = before.ToDictionary();
+        while (Worn(worn, bought) is var state && Average(state, hasShield) < target)
         {
-            var best = offers.Where(x => x.Price <= budget && !(x.IsUnique && buys.Contains(x)))
+            var left = budget - Cost(bought);
+            // Something bought before for the same place was a waste, so it isn't bought.
+            int Extra(GearOffer offer, GearPlace place) => offer.Price - (bought.GetValueOrDefault(place)?.Price ?? 0);
+            // Of a unique piece the game allows only one.
+            var best = offers.Where(x => !x.IsUnique || bought.Values.All(y => y.Item != x.Item))
                 .SelectMany(x => PlacesFor(x.Place, hasShield).Select(y => (Offer: x, Place: y, Gain: (x.ItemLevel - state.GetValueOrDefault(y)) * WeightOf(y, hasShield))))
-                .Where(x => x.Gain > 0).OrderByDescending(x => (double)x.Gain / Math.Max(x.Offer.Price, 1)).ThenByDescending(x => x.Gain).FirstOrDefault();
+                .Where(x => x.Gain > 0 && Extra(x.Offer, x.Place) <= left)
+                .OrderByDescending(x => (double)x.Gain / Math.Max(Extra(x.Offer, x.Place), 1)).ThenByDescending(x => x.Gain).FirstOrDefault();
             if (best.Offer is null)
                 break;
-            // Something bought before for the same place was a waste, so it isn't bought.
-            if (buys.FindIndex(x => x.Place == best.Offer.Place && best.Place is not (GearPlace.Ring or GearPlace.OtherRing)) is >= 0 and var old)
-            {
-                budget += buys[old].Price;
-                buys.RemoveAt(old);
-            }
-
-            buys.Add(best.Offer);
-            budget -= best.Offer.Price;
-            state[best.Place] = best.Offer.ItemLevel;
+            bought[best.Place] = best.Offer;
         }
 
-        return (new GearTrip(vendor, buys), state);
+        return bought;
+    }
+
+    private static int Cost(Dictionary<GearPlace, GearOffer> bought) => bought.Values.Sum(x => x.Price);
+
+    private static Dictionary<GearPlace, int> Worn(IReadOnlyDictionary<GearPlace, int> worn, Dictionary<GearPlace, GearOffer> bought)
+    {
+        var state = worn.ToDictionary();
+        foreach (var (place, offer) in bought)
+            state[place] = offer.ItemLevel;
+        return state;
     }
 
     private static IEnumerable<GearPlace> PlacesFor(GearPlace place, bool hasShield) => place switch

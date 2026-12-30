@@ -24,6 +24,13 @@ internal sealed class Widgets(App app)
         ImGui.TextWrapped(Language.Of(text));
     }
 
+    /// <summary>What other players wrote, which is shown as it is.</summary>
+    public static void Said(string text, Vector4 color)
+    {
+        using var _ = ImRaii.PushColor(ImGuiCol.Text, color);
+        ImGui.TextWrapped(text);
+    }
+
     public void Icon(FontAwesomeIcon icon, Vector4 color)
     {
         using var font = app.PushIconFont();

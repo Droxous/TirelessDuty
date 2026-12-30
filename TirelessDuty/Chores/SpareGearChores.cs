@@ -71,7 +71,7 @@ internal sealed class DesynthChore(Configuration config, Errands errands) : Chor
     }
 
     private List<BagItem> Find() =>
-        [.. Bags.Gear(config.DesynthArmoury).Where(x => GearRules.ShouldDesynth(x.Piece, config.Desynth, Bags.HighestSkill)).Select(x => x.Item)];
+        [.. Bags.Gear(config.DesynthArmoury, config.WantedItems()).Where(x => GearRules.ShouldDesynth(x.Piece, config.Desynth, Bags.HighestSkill)).Select(x => x.Item)];
 }
 
 /// <summary>Hands spare gear in for seals.</summary>
@@ -187,9 +187,9 @@ internal sealed class DeliverChore(Configuration config, Errands errands, AutoRe
         }
     }
 
-    private static List<(BagItem Item, GearPiece Piece)> Find()
+    private List<(BagItem Item, GearPiece Piece)> Find()
     {
-        var all = Bags.Gear(true);
+        var all = Bags.Gear(true, config.WantedItems());
         var pieces = all.ConvertAll(x => x.Piece);
         return all.FindAll(x => GearRules.ShouldDeliver(x.Piece, pieces));
     }

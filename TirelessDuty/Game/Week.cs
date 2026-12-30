@@ -6,7 +6,8 @@ namespace TirelessDuty.Game;
 
 /// <summary>A task of the journal for Wondrous Tails.</summary>
 /// <param name="Duty">The duty it asks for, or zero when any of several will do.</param>
-internal sealed record WonderTask(string Text, uint Duty, bool IsDone);
+/// <param name="HasSticker">Whether the sticker for it is still to be taken.</param>
+internal sealed record WonderTask(string Text, uint Duty, bool IsDone, bool HasSticker);
 
 /// <summary>Everything the game gives back each day or week. Framework thread only.</summary>
 internal static unsafe class Week
@@ -36,7 +37,8 @@ internal static unsafe class Week
                 continue;
             var duty = order.Type == OneDuty ? catalog.DutyOf(order.Data.RowId) : null;
             var text = duty?.Name ?? order.Text.ValueNullable?.Description.ExtractText() ?? "";
-            tasks.Add(new WonderTask(text, duty?.Id ?? 0, PlayerState.Instance()->GetWeeklyBingoTaskStatus(i) != PlayerState.WeeklyBingoTaskStatus.Open));
+            var status = PlayerState.Instance()->GetWeeklyBingoTaskStatus(i);
+            tasks.Add(new WonderTask(text, duty?.Id ?? 0, status != PlayerState.WeeklyBingoTaskStatus.Open, status == PlayerState.WeeklyBingoTaskStatus.Claimable));
         }
 
         return tasks;

@@ -7,7 +7,7 @@ public class GoalsTests
     private static DutyInfo Dungeon(uint id, int level, int itemLevel = 0) => new(id, id, $"D{id}", DutyKind.Dungeon) { RequiredLevel = level, RequiredItemLevel = itemLevel, HasSupport = true, Order = (int)id };
 
     private static RunRecord Run(uint duty, int level, int minutes, long experience = 0, int? tomestones = null, bool success = true) =>
-        new() { Duty = duty, Level = level, Seconds = minutes * 60, Experience = experience, Tomestones = tomestones, Success = success };
+        new() { At = Now, Duty = duty, Level = level, Seconds = minutes * 60, Experience = experience, Tomestones = tomestones, Success = success };
 
     [Theory]
     [InlineData("2026-01-06T07:59:00Z", "2026-01-06T08:00:00Z")] // a Tuesday
@@ -27,33 +27,37 @@ public class GoalsTests
     [Fact]
     public void KnowsHowLongALevelTakes()
     {
-        Assert.Null(GoalForecast.Level(50, 0, 52, _ => 1000, []));
+        Assert.Null(new LevelRates([]).TimeFor(50, 0, 52, _ => 1000));
         // 1000 per hour, and half of the first level is there already.
-        Assert.Equal(1.5, GoalForecast.Level(50, 500, 52, _ => 1000, [Run(1, 50, 30, 500)])!.Value.TotalHours, 3);
+        Assert.Equal(1.5, new LevelRates([Run(1, 50, 30, 500)]).TimeFor(50, 500, 52, _ => 1000)!.Value.TotalHours, 3);
         // Runs far below say nothing once there are closer ones.
-        Assert.Equal(1, GoalForecast.Level(50, 0, 51, _ => 1000, [Run(1, 50, 60, 1000), Run(1, 20, 60, 10)])!.Value.TotalHours, 3);
+        Assert.Equal(1, new LevelRates([Run(1, 50, 60, 1000), Run(1, 20, 60, 10)]).TimeFor(50, 0, 51, _ => 1000)!.Value.TotalHours, 3);
     }
 
     [Fact]
     public void KnowsHowLongTheTomestonesTake()
     {
         RunRecord[] history = [Run(1, 100, 20, tomestones: 40), Run(2, 100, 20, tomestones: 10)];
-        Assert.Equal(60, GoalForecast.Tomestones(100, history)!.Value.TotalMinutes, 3);
-        Assert.Null(GoalForecast.Tomestones(100, [Run(3, 100, 20)]));
-        Assert.Equal(TimeSpan.Zero, GoalForecast.Tomestones(0, []));
+        Assert.Equal(60, GoalForecast.Tomestones(100, Now, history)!.Value.TotalMinutes, 3);
+        Assert.Null(GoalForecast.Tomestones(100, Now, [Run(3, 100, 20)]));
+        Assert.Equal(TimeSpan.Zero, GoalForecast.Tomestones(0, Now, []));
     }
 
     [Fact]
     public void FindsOutWhichDutyGivesTomestones()
     {
         DutyInfo[] duties = [Dungeon(1, 100, 700), Dungeon(2, 100, 720), Dungeon(3, 100, 740), Dungeon(4, 90)];
-        DutyInfo? Choose(params RunRecord[] history) => TomestoneSource.Choose(duties, 100, 730, _ => true, history);
+        DutyInfo? Choose(params RunRecord[] history) => TomestoneSource.Choose(duties, 100, 730, _ => true, Now, history);
         Assert.Equal(2u, Choose()!.Id);
         // Once the week's were earned already nothing can be learned from a run.
         Assert.Equal(2u, Choose(Run(2, 100, 20))!.Id);
         Assert.Equal(1u, Choose(Run(2, 100, 20, tomestones: 0))!.Id);
         Assert.Null(Choose(Run(2, 100, 20, tomestones: 0), Run(1, 100, 20, tomestones: 0)));
         Assert.Equal(1u, Choose(Run(2, 100, 40, tomestones: 20), Run(1, 100, 20, tomestones: 20))!.Id);
+        // It gave some once, but the last time it didn't.
+        Assert.Equal(1u, Choose(Run(2, 100, 20, tomestones: 50) with { At = Now.AddDays(-9) }, Run(2, 100, 20, tomestones: 0))!.Id);
+        // Long ago says nothing.
+        Assert.Equal(2u, Choose(Run(2, 100, 20, tomestones: 0) with { At = Now.AddDays(-60) })!.Id);
     }
 
     [Fact]
@@ -137,5 +141,30 @@ public class GoalsTests
         GearOffer[] offers = [Offer(1, GearPlace.Head, 130, 1), Offer(1, GearPlace.Head, 221, 5000)];
         var trip = Assert.Single(GearShopping.Plan(offers, Worn, false, 110, 6000));
         Assert.Equal(221, Assert.Single(trip.Buys).ItemLevel);
+    }
+
+    [Fact]
+    public void ALaterVendorReplacesWhatAnEarlierOneSold()
+    {
+        // The first gets the furthest, but only the better helmet of the second is enough.
+        GearOffer[] offers = [Offer(1, GearPlace.Head, 150, 100), Offer(1, GearPlace.Body, 160, 100), Offer(2, GearPlace.Head, 182, 300)];
+        var trips = GearShopping.Plan(offers, Worn, false, 111, 10000);
+        Assert.Equal([(1u, GearPlace.Body, 160), (2u, GearPlace.Head, 182)], trips.SelectMany(x => x.Buys).Select(x => (x.Vendor, x.Place, x.ItemLevel)));
+        Assert.Equal(400, trips.Sum(x => x.Cost));
+    }
+
+    [Fact]
+    public void ThreeRingsAreNeverBought()
+    {
+        GearOffer[] offers = [Offer(1, GearPlace.Ring, 110, 1), Offer(1, GearPlace.Ring, 131, 500), Offer(1, GearPlace.Ring, 162, 9000)];
+        var trip = Assert.Single(GearShopping.Plan(offers, Worn, false, 107, 20000));
+        Assert.True(trip.Buys.Count <= 2);
+    }
+
+    [Fact]
+    public void AUniquePieceIsBoughtOnceAcrossVendors()
+    {
+        var ring = Offer(1, GearPlace.Ring, 160, 100) with { IsUnique = true };
+        Assert.Empty(GearShopping.Plan([ring, ring with { Vendor = 2, Shop = 2 }], Worn, false, 110, 1000));
     }
 }

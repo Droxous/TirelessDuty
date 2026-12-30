@@ -22,7 +22,7 @@ public sealed record GearPiece
     /// <summary>Dyed, glamoured or with a crest.</summary>
     public bool IsPersonal { get; init; }
 
-    /// <summary>The armoire takes it, so it isn't easy to get back.</summary>
+    /// <summary>The armoire takes it, so it isn't easy to get back, or it is a goal of the player.</summary>
     public bool IsKeepsake { get; init; }
 
     /// <summary>It gives materia now.</summary>

@@ -141,6 +141,7 @@ public sealed class PullSize
 
     private int step;
     private bool fought;
+    private bool sawBoss;
     private float lowest = 1;
     private float mana = 1;
     private bool died;
@@ -154,7 +155,8 @@ public sealed class PullSize
         if (inCombat)
         {
             // A boss says nothing about groups of enemies.
-            this.fought = !isBoss;
+            this.sawBoss |= isBoss;
+            this.fought = !this.sawBoss;
             this.lowest = Math.Min(this.lowest, health);
             this.mana = Math.Min(this.mana, party.Where(x => x.Role == JobRole.Healer).Select(x => x.Mana).DefaultIfEmpty(0).Min());
             this.died |= health <= 0 || party.Any(x => !x.IsAlive);
@@ -163,7 +165,8 @@ public sealed class PullSize
 
         if (this.fought)
         {
-            if (this.died)
+            // The fight may be over in the same moment.
+            if (this.died || health <= 0)
                 this.step = 0;
             else if (this.lowest < Tight)
                 this.step = Math.Max(this.step - 1, 0);
@@ -171,6 +174,6 @@ public sealed class PullSize
                 this.step = Math.Min(this.step + 1, Steps.Length - 1);
         }
 
-        (this.fought, this.lowest, this.mana, this.died) = (false, 1, 1, false);
+        (this.fought, this.sawBoss, this.lowest, this.mana, this.died) = (false, false, 1, 1, false);
     }
 }

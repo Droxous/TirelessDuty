@@ -2,6 +2,7 @@ using FFXIVClientStructs.FFXIV.Client.Game;
 using FFXIVClientStructs.FFXIV.Client.Game.UI;
 using Lumina.Excel.Sheets;
 using TirelessDuty.Core;
+using TirelessDuty.Plugins;
 
 namespace TirelessDuty.Game;
 
@@ -232,6 +233,8 @@ internal sealed class Catalog
     {
         if (!Player.IsLoggedIn)
             return "You aren't logged in.";
+        if (entry.UntilCollected && !GlamourLog.IsAvailable)
+            return "GlamourLog isn't installed, and only it knows what is missing.";
         if (entry.IsOpen && Player.PartySize > 1)
             return "A duty with NPCs is only for one player. Leave the party first.";
         // The gearset decides about the job and the level, so the rest is looked at once it is worn.
