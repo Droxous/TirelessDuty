@@ -242,7 +242,11 @@ public sealed class Configuration : IPluginConfiguration
     /// <summary>Uses the Grand Company's aetheryte tickets.</summary>
     public bool UseTickets { get; set; }
 
+    /// <summary>With fewer cards nobody goes to the Gold Saucer.</summary>
     public int SellCardsFrom { get; set; } = 1;
+
+    /// <summary>The same for the slots that they take.</summary>
+    public int SellCardStacksFrom { get; set; } = 1;
 
     public ShopCurrency ShopWith { get; set; } = ShopCurrency.Tomestones;
 

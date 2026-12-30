@@ -100,7 +100,7 @@ internal sealed class SellCardsChore(Configuration config, Errands errands) : Ch
 
     public override string? FindProblem() => Catalog.IsQuestDone(UnlockQuest) ? null : "The Gold Saucer isn't unlocked yet.";
 
-    public override bool IsNeeded() => CountCards() is > 0 and var count && count >= config.SellCardsFrom;
+    public override bool IsNeeded() => CountCards() is > 0 and var count && count >= config.SellCardsFrom && Cards().Count() >= config.SellCardStacksFrom;
 
     public override IEnumerable<Step> Run()
     {
@@ -131,7 +131,9 @@ internal sealed class SellCardsChore(Configuration config, Errands errands) : Ch
         yield return errands.CloseWindows();
     }
 
-    private static int CountCards() => Bags.Read(Bags.Own).Where(x => x.Data.ItemUICategory.RowId == UseCardsChore.Cards).Sum(x => x.Quantity);
+    private static IEnumerable<BagItem> Cards() => Bags.Read(Bags.Own).Where(x => x.Data.ItemUICategory.RowId == UseCardsChore.Cards);
+
+    private static int CountCards() => Cards().Sum(x => x.Quantity);
 }
 
 /// <summary>Keeps food, potions and manuals up.</summary>

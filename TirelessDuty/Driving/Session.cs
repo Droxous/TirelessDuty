@@ -36,6 +36,9 @@ internal sealed record SessionOptions
 
     public bool Leave { get; init; } = true;
 
+    /// <summary>Stops at the door, so that the player can play.</summary>
+    public bool OnlyQueue { get; init; }
+
     /// <summary>For a character who comes along with the leader of a team, and waits for the next duty afterwards.</summary>
     public bool IsMember { get; init; }
 }
@@ -711,6 +714,12 @@ internal sealed class Session : IDisposable
             case QueueOutcome.Entered:
                 this.finder.Finish();
                 this.EndEntering();
+                if (this.options.OnlyQueue)
+                {
+                    this.Stop("You are in. The rest is up to you.");
+                    return;
+                }
+
                 this.Go(Stage.InDuty);
                 break;
             case QueueOutcome.CancelledByPlayer:
