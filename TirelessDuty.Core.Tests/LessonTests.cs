@@ -23,6 +23,37 @@ public class LessonTests
     }
 
     [Fact]
+    public void GivesTheLessonTimeAfterEveryTalk()
+    {
+        var talk = new LessonTalk(false);
+        var talks = 0;
+        for (var second = 0; second < 600; second++)
+        {
+            if (!talk.WantsToTalk(Quiet with { Now = Now.AddSeconds(second) }))
+                continue;
+            talks++;
+            talk.Talked();
+            talk.Talked();
+        }
+
+        // Not one after the other, but one every 20 seconds.
+        Assert.InRange(talks, 25, 31);
+        Assert.Equal(talks, talk.TalksInVain);
+        Assert.False(talk.WantsToTalk(Quiet with { Now = Now.AddSeconds(601), IsBusy = true }));
+        Assert.Equal(0, talk.TalksInVain);
+    }
+
+    [Fact]
+    public void WalksOnInsteadOfWaitingForTheMaster()
+    {
+        var talk = new LessonTalk(false);
+        talk.Talked();
+        Assert.False(talk.WantsToTalk(Quiet with { IsUnderway = true }));
+        Assert.False(talk.WantsToTalk(Quiet with { IsUnderway = true, Now = Now.AddSeconds(60) }));
+        Assert.True(talk.WantsToTalk(Quiet with { IsUnderway = true, Now = Now.AddSeconds(61), Icon = 71325 }));
+    }
+
+    [Fact]
     public void ATacticalLessonWaitsForTheSign()
     {
         var talk = new LessonTalk(true);

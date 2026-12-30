@@ -205,24 +205,24 @@ internal sealed class Catalog
         var own = new JobSet(Gearsets.Current, Player.JobId, Player.Level, 0);
         // The best gearset of each role. Gear doesn't matter much, since the level is lowered.
         IEnumerable<JobSet> sets = onlyNow ? [own] : Gearsets.Sets().Prepend(own).Where(x => x.Gearset > 0).OrderByDescending(x => x.Level >= TacticalLevel).ThenBy(x => x.Gearset != Gearsets.Current);
-        var rooms = new HashSet<int>();
+        var rooms = new HashSet<uint>();
         var plan = new List<PlanEntry>();
-        foreach (var group in sets.Where(x => LessonsFor(x.Job, x.Level).Count > 0).GroupBy(x => JobGroups.RoleOf(x.Job) is var role && role is JobRole.Tank or JobRole.Healer ? role : JobRole.Melee).ToList())
+        foreach (var group in sets.GroupBy(x => JobGroups.RoleOf(x.Job) is var role && role is JobRole.Tank or JobRole.Healer ? role : JobRole.Melee).ToList())
         {
             // The newest jobs only have the tactical ones.
-            var set = group.OrderByDescending(x => LessonsFor(x.Job, x.Level).Count).First();
-            foreach (var index in LessonsFor(set.Job, set.Level))
-            {
-                var room = index >= 0 && index < LessonRooms.Length ? LessonRooms[index] : 0;
-                if (this.duties.Values.FirstOrDefault(x => x.Kind == DutyKind.Lesson && x.TerritoryId == room) is not { } duty ||
-                    Lessons.KindOf(room) == LessonKind.Tactical && !rooms.Add(index))
-                    continue;
-                plan.Add(PlanEntry.Duty(duty.Id, EntryMode.Lesson) with { Gearset = onlyNow ? 0 : set.Gearset });
-            }
+            var (set, lessons) = group.Select(x => (Set: x, Lessons: this.PlayableLessons(x))).OrderByDescending(x => x.Lessons.Count).First();
+            plan.AddRange(lessons.Where(x => Lessons.KindOf(x.TerritoryId) != LessonKind.Tactical || rooms.Add(x.TerritoryId))
+                .Select(x => PlanEntry.Duty(x.Id, EntryMode.Lesson) with { Gearset = onlyNow ? 0 : set.Gearset }));
         }
 
         // The ones for everyone come last, as they need the highest level.
         return [.. plan.OrderBy(x => Lessons.KindOf(this.duties[x.Id].TerritoryId) == LessonKind.Tactical)];
+    }
+
+    private List<DutyInfo> PlayableLessons(JobSet set)
+    {
+        var rooms = LessonsFor(set.Job, set.Level).Where(x => x >= 0 && x < LessonRooms.Length).Select(x => (uint)LessonRooms[x]);
+        return [.. rooms.Select(room => this.duties.Values.FirstOrDefault(x => x.Kind == DutyKind.Lesson && x.TerritoryId == room)).OfType<DutyInfo>().Where(x => x.RequiredLevel <= set.Level)];
     }
 
     /// <summary>The lessons for the job the character has now.</summary>

@@ -21,6 +21,8 @@ internal sealed class DeepDungeonEntrance(Configuration config, Errands errands)
 
     private const string ResetHint = "Reset it at the entrance, or allow that under Settings, Deep dungeons.";
 
+    private const string Untouched = "The save wasn't reset, because it may have changed since, or because you don't allow it anymore.";
+
     /// <summary>Who lets the player in, by the number of the dungeon.</summary>
     private static readonly (uint Territory, uint Npc, Vector3 At)[] Doors =
     [
@@ -43,7 +45,11 @@ internal sealed class DeepDungeonEntrance(Configuration config, Errands errands)
     /// <param name="isWhole">Whether the entry of the list is done with them. A save that is only on its way is never one to reset.</param>
     public void Remember(uint duty, bool isWhole)
     {
-        if (isWhole && DeepDungeonFloors.Find(duty) is { } set && this.entered is { } used && used.Character == Svc.PlayerState.ContentId && used.Dungeon == set.Dungeon.Id)
+        if (DeepDungeonFloors.Find(duty) is not { } set)
+            return;
+        // Whatever was known before, the save has changed.
+        this.progress.Remove((Svc.PlayerState.ContentId, set.Dungeon.Id));
+        if (isWhole && this.entered is { } used && used.Character == Svc.PlayerState.ContentId && used.Dungeon == set.Dungeon.Id)
             this.progress[(used.Character, used.Dungeon)] = (used.Save, set);
         this.entered = null;
     }
@@ -52,7 +58,14 @@ internal sealed class DeepDungeonEntrance(Configuration config, Errands errands)
     /// To be called whenever the player could have played on their own, because the save may lead somewhere else afterwards. Then it is
     /// no longer known to be done, and stays.
     /// </summary>
-    public void Forget() => this.progress.Clear();
+    public void Forget()
+    {
+        this.progress.Clear();
+        this.entered = null;
+    }
+
+    /// <summary>The player is in a duty that wasn't entered from here, so the saves may have changed.</summary>
+    public void ForgetDone() => this.progress.Clear();
 
     /// <summary>Ends once the game asks whether to enter.</summary>
     public IEnumerable<Step> Enter(PlanEntry entry)
@@ -70,6 +83,10 @@ internal sealed class DeepDungeonEntrance(Configuration config, Errands errands)
         // Better known before anything is deleted.
         if (startsOver && !dungeon.Starts.Contains(range.From.First))
             throw new RoutineException(StartProblem(range.From));
+        if (startsOver && range.From.First > 1 && known.Done.First < range.From.First)
+        {
+            throw new RoutineException($"Save {save + 1} is done with floor {known.Done.Last}. It isn't reset by itself, because the game may not let you begin on floor {range.From.First} yet. {ResetHint}");
+        }
 
         GameUi.Close(DeepDungeonWindows.Result);
         yield return errands.Travel(door.Territory, (door.Npc, door.At));
@@ -79,7 +96,7 @@ internal sealed class DeepDungeonEntrance(Configuration config, Errands errands)
             if (startsOver)
             {
                 yield return Step.Do(this.OpenMenu(door.Npc));
-                yield return Step.Do(Reset(talk, save, () => this.progress.Remove(key)));
+                yield return Step.Do(Reset(talk, save, () => this.Settings.StartsOver && this.progress.TryGetValue(key, out var still) && still == known, () => this.progress.Remove(key)));
                 CloseAll();
                 yield return Step.Wait(ClickPause);
             }
@@ -123,14 +140,19 @@ internal sealed class DeepDungeonEntrance(Configuration config, Errands errands)
         yield return Step.Wait(0.5);
     }
 
-    private static IEnumerable<Step> Reset(DeepDungeonTalk talk, int save, Action done)
+    /// <param name="mayReset">Asked again before every click, since a pause or a changed setting may have come in between.</param>
+    private static IEnumerable<Step> Reset(DeepDungeonTalk talk, int save, Func<bool> mayReset, Action done)
     {
+        if (!mayReset())
+            throw new RoutineException(Untouched);
         if (!DeepDungeonWindows.OpenReset(talk))
             throw new RoutineException($"The menu doesn't offer to reset a save. {ResetHint}");
         yield return Step.Until(() => GameUi.IsOpen(DeepDungeonWindows.Saves), 10, "The list of the saves didn't open.");
         yield return Step.Wait(0.5);
         if (!DeepDungeonWindows.IsResetting)
             throw new RoutineException("The list of the saves isn't the one to reset them, so nothing was changed.");
+        if (!mayReset())
+            throw new RoutineException(Untouched);
         DeepDungeonWindows.AskToReset(save);
         yield return Step.Until(() => GameUi.Question() is not null, 5, "The game didn't ask whether to reset the save. Reset it yourself.");
         yield return Step.Wait(0.3);
@@ -138,6 +160,12 @@ internal sealed class DeepDungeonEntrance(Configuration config, Errands errands)
         {
             RefuseQuestion(GameUi.Question());
             throw new RoutineException("The game didn't ask whether to reset the save. Reset it yourself.");
+        }
+
+        if (!mayReset())
+        {
+            GameUi.Answer(false);
+            throw new RoutineException(Untouched);
         }
 
         GameUi.Answer(true);

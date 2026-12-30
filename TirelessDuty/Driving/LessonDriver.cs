@@ -20,6 +20,16 @@ internal sealed class LessonDriver(uint territory, World world, Character charac
 
     /// <summary>A healer lets the others begin.</summary>
     private static readonly TimeSpan HealerWaits = TimeSpan.FromSeconds(12);
+
+    /// <summary>When the others get nowhere, the healer attacks as well.</summary>
+    private static readonly TimeSpan HealerHelps = TimeSpan.FromSeconds(20);
+
+    /// <summary>The reward comes long before that, if there is one at all.</summary>
+    private static readonly TimeSpan EndLimit = TimeSpan.FromSeconds(60);
+    private static readonly TimeSpan RewardLimit = TimeSpan.FromSeconds(20);
+
+    /// <summary>After that talking to the master doesn't count as progress.</summary>
+    private const int MostTalksInVain = 6;
     private static readonly TimeSpan AttackAgain = TimeSpan.FromSeconds(0.5);
 
     private readonly LessonKind kind = Lessons.KindOf(territory);
@@ -35,13 +45,22 @@ internal sealed class LessonDriver(uint territory, World world, Character charac
     private DateTime nextAttack;
     private DateTime? enemiesSince;
     private bool rests;
+    private DateTime? endedAt;
+    private DateTime? rewardedAt;
+    private (int Count, long Health) enemiesBefore;
 
     public string Status { get; private set; } = "Looking for the master";
 
-    public string? Problem => DateTime.UtcNow - this.lastProgress > Limit ? "The lesson doesn't go on." : null;
+    public string? Problem => DateTime.UtcNow - this.lastProgress > Limit ? "The lesson doesn't go on." :
+        DateTime.UtcNow - this.rewardedAt > RewardLimit ? "The reward can't be taken. Are your bags full?" : null;
 
     /// <summary>Only once the reward is taken.</summary>
     public bool MayEnd => false;
+
+    public bool IsLeaving => this.endedAt is not null;
+
+    /// <summary>The game says that the duty is over. The reward may still be to come.</summary>
+    public void End() => this.endedAt ??= DateTime.UtcNow;
 
     /// <summary>Whether the plugin that dodges has the character, also outside of a fight.</summary>
     public bool IsDodging { get; private set; }
@@ -61,8 +80,16 @@ internal sealed class LessonDriver(uint territory, World world, Character charac
             HasQuestion = GameUi.IsOpen(GameUi.YesNo),
             CanTalk = master is not null,
             Icon = master is null ? 0 : world.Find(master.BaseId)?.MarkerIcon ?? 0,
+            IsUnderway = !this.tour.IsAtLast,
             IsBusy = this.kind == LessonKind.Tactical ? IsAnyoneCasting() : Player.InCombat || enemies.Count > 0,
         };
+
+        // The window only closes once the reward is there.
+        if (!view.HasReward && (this.rewardedAt is not null || DateTime.UtcNow - this.endedAt > EndLimit && !view.HasMenu && !view.HasQuestion && !GameUi.IsOpen(GameUi.Talk)))
+        {
+            done();
+            return;
+        }
 
         if (view.HasReward || view.HasMenu || view.HasQuestion)
         {
@@ -75,7 +102,7 @@ internal sealed class LessonDriver(uint territory, World world, Character charac
         {
             navigation.Stop();
             this.talk.Talked();
-            this.lastProgress = DateTime.UtcNow;
+            this.Talks();
             this.Status = "Listening to the master";
             if (DateTime.UtcNow >= this.nextAttack)
             {
@@ -96,7 +123,7 @@ internal sealed class LessonDriver(uint territory, World world, Character charac
             return;
         }
 
-        if (view.IsBusy)
+        if (this.kind == LessonKind.Tactical ? view.IsBusy : this.IsWinning(enemies))
             this.lastProgress = DateTime.UtcNow;
 
         if (this.kind == LessonKind.Tactical)
@@ -127,11 +154,26 @@ internal sealed class LessonDriver(uint territory, World world, Character charac
         this.heading = this.tour.Next(DateTime.UtcNow, isThere);
     }
 
+    private void Talks()
+    {
+        if (this.talk.TalksInVain < MostTalksInVain)
+            this.lastProgress = DateTime.UtcNow;
+    }
+
+    /// <summary>Whether there are others than before, or they have less health.</summary>
+    private bool IsWinning(List<IBattleNpc> enemies)
+    {
+        var (count, health) = (enemies.Count, enemies.Sum(x => (long)x.CurrentHp));
+        var wins = count != this.enemiesBefore.Count || health < this.enemiesBefore.Health;
+        this.enemiesBefore = (count, health);
+        return wins;
+    }
+
     private void Answer(LessonAnswer answer)
     {
         this.Status = "Talking to the master";
         if (answer != LessonAnswer.None)
-            this.lastProgress = DateTime.UtcNow;
+            this.Talks();
         switch (answer)
         {
             case LessonAnswer.Yes or LessonAnswer.No:
@@ -141,7 +183,7 @@ internal sealed class LessonDriver(uint territory, World world, Character charac
                 character.PickOption(0);
                 break;
             case LessonAnswer.Reward when character.AnswerReward(true):
-                done();
+                this.rewardedAt ??= DateTime.UtcNow;
                 break;
         }
     }
@@ -185,7 +227,7 @@ internal sealed class LessonDriver(uint territory, World world, Character charac
     {
         if (allies.Where(x => x is { IsDead: false, MaxHp: > 0 }).MinBy(x => (float)x.CurrentHp / x.MaxHp) is not { } ally)
             return false;
-        if (!Player.InCombat && DateTime.UtcNow - this.enemiesSince > HealerWaits)
+        if (!Player.InCombat && DateTime.UtcNow - this.enemiesSince > HealerWaits || DateTime.UtcNow - this.lastProgress > HealerHelps)
             return false;
         this.Status = "Healing";
         if (Vector3.Distance(ally.Position, Player.Position) > HealRange)

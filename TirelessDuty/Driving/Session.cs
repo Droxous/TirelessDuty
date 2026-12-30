@@ -61,6 +61,7 @@ internal sealed class Session : IDisposable
     private static readonly TimeSpan WorthWaiting = TimeSpan.FromSeconds(20);
     private static readonly TimeSpan DangerLimit = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan RecoveryLimit = TimeSpan.FromSeconds(120);
+    private static readonly TimeSpan LessonEnds = TimeSpan.FromSeconds(20);
     private static readonly TimeSpan WearBackLimit = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan RollLimit = TimeSpan.FromSeconds(60);
     private static readonly TimeSpan LootArrives = TimeSpan.FromSeconds(4);
@@ -178,6 +179,9 @@ internal sealed class Session : IDisposable
     private int queuedWith;
     private DateTime? waitingSince;
     private DateTime wearAgain;
+
+    /// <summary>The player left the duty during a pause.</summary>
+    private bool wentOut;
 
     /// <summary>A gearset to put back on after a stop, because crafting changed it, and until when that is tried.</summary>
     private (int Gearset, DateTime Until, ulong Character) wearBack;
@@ -415,6 +419,13 @@ internal sealed class Session : IDisposable
         if (!this.IsRunning || on == this.IsPaused)
             return;
         this.IsPaused = on;
+        if (!on && this.wentOut && Player.InDuty && this.Stage is (Stage.InDuty or Stage.Finishing or Stage.Leaving))
+        {
+            this.Stop("Stopped, because you went into another duty during the pause.");
+            return;
+        }
+
+        this.wentOut = false;
         if (on)
             this.pausedAt = DateTime.UtcNow;
         else
@@ -469,8 +480,13 @@ internal sealed class Session : IDisposable
             return;
         }
 
+        if (Player.InDuty && this.Stage is (Stage.Preparing or Stage.Errand or Stage.Chores))
+            this.entrances.DeepDungeon.ForgetDone();
         if (this.IsPaused && Svc.ClientState.IsLoggedIn)
+        {
+            this.wentOut |= !Player.InDuty;
             return;
+        }
 
         if (!Svc.ClientState.IsLoggedIn && this.chore is not { ChangesCharacter: true })
         {
@@ -1404,7 +1420,7 @@ internal sealed class Session : IDisposable
             return;
         }
 
-        if (this.Duty?.Kind == DutyKind.Lesson && (this.character.AnswerReward(true) || GameUi.AdvanceDialogue()))
+        if (this.Duty?.Kind == DutyKind.Lesson && DateTime.UtcNow - this.stageSince < LessonEnds && (this.character.AnswerReward(true) || GameUi.AdvanceDialogue()))
             return;
         this.RollLoot();
         if (this.AvoidsDanger())
@@ -1694,7 +1710,10 @@ internal sealed class Session : IDisposable
 
     private void OnCompleted(IDutyStateEventArgs args)
     {
-        if (this.Stage == Stage.InDuty && this.driver?.MayEnd != false)
+        if (this.Stage != Stage.InDuty)
+            return;
+        (this.driver as LessonDriver)?.End();
+        if (this.driver?.MayEnd != false)
             this.completed = true;
     }
 

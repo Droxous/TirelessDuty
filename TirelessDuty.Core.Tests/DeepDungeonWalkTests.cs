@@ -25,6 +25,22 @@ public class DeepDungeonWalkTests
     }
 
     [Fact]
+    public void KnowsWhenThePassageIsCutOff()
+    {
+        var walk = Walk(false, 0);
+        var open = At(1) with { IsPassageOpen = true };
+        Assert.False(walk.IsCutOff(open));
+        walk.Block(6);
+        Assert.True(walk.IsCutOff(open));
+        Assert.False(walk.IsCutOff(At(1)));
+        Assert.False(walk.IsCutOff(open with { SomebodyIsDead = true }));
+        walk.Unblock();
+        Assert.False(walk.IsCutOff(open));
+        walk.Block(2);
+        Assert.False(walk.IsCutOff(open));
+    }
+
+    [Fact]
     public void KnowsARoomFromItsNeighbor()
     {
         var map = Draw((4, DeepDungeonRoom.South | DeepDungeonRoom.East));

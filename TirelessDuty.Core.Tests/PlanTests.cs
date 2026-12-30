@@ -60,6 +60,19 @@ public class PlanTests
     }
 
     [Fact]
+    public void TenFloorsOfAnEntryAreNoWholeRun()
+    {
+        var plan = new RunPlan([PlanEntry.Duty(4, EntryMode.Support)], new StopRules { Repeat = true, Runs = 2 }, Start);
+        for (var i = 0; i < 6; i++)
+        {
+            Assert.NotNull(plan.Next(this.Facts()).Entry);
+            plan.Finish(true, i % 3 == 2);
+        }
+
+        Assert.Null(plan.Next(this.Facts()).Entry);
+    }
+
+    [Fact]
     public void StartsOverUntilARuleStopsIt()
     {
         var plan = new RunPlan([PlanEntry.Duty(4, EntryMode.Support)], new StopRules { Repeat = true, Runs = 5, Level = 60, Minutes = 30 }, Start);
