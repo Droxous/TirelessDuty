@@ -187,6 +187,18 @@ internal sealed class SettingsPage(App app, Widgets ui)
         this.Toggle("Learn from defeats", this.Config.LearnFromDefeats, x => this.Config.LearnFromDefeats = x,
             "After a defeat it waits until your strong actions are ready. After two by the same enemy it also eats what you picked under Chores, wears better gear before the next run and pulls less, until the duty is won.");
 
+        ui.SectionTitle("Leveling");
+        this.Toggle("Play what gives the most experience", this.Config.LevelFastest, x => this.Config.LevelFastest = x,
+            "The dungeon for your level is played twice first. After that it is whatever gave you the most experience per hour at about this level.");
+        this.Toggle("Get gear for the next dungeon", this.Config.GearForLevel, x => this.Config.GearForLevel = x, "When your item level is too low for it, better gear that you have is put on first.");
+        if (this.Config.GearForLevel)
+        {
+            this.Toggle("Buy what is missing", this.Config.BuyGear, x => this.Config.BuyGear = x,
+                "From NPCs, for gil, and only when it is enough for the dungeon afterwards. Only from shops in places whose aetheryte you know.");
+            if (this.Config.BuyGear)
+                this.Number("gil at most for one dungeon", this.Config.MostGilForGear, 1000, 9999999, x => this.Config.MostGilForGear = x);
+        }
+
         ui.SectionTitle("Paths");
         this.Toggle("Repair paths", this.Config.RepairPaths, x => this.Config.RepairPaths = x,
             "Where there is no way on it tries to get past, and remembers what worked. It rests before places where you died, and takes another path when one didn't work twice in a row.");

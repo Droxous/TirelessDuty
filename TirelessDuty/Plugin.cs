@@ -36,6 +36,8 @@ public sealed class Plugin : IDalamudPlugin
         ("overlay", "Show or hide the small window. \"overlay lock\" and \"overlay plain\" change it"),
         ("duties", "Open the duties"),
         ("party", "Open the Party Finder page"),
+        ("goals", "Open the goals"),
+        ("week", "See what is left of this day and week"),
         ("chores", "Open the chores"),
         ("paths", "Open the paths"),
         ("history", "Open the history"),
@@ -254,6 +256,12 @@ public sealed class Plugin : IDalamudPlugin
                 break;
             case "party":
                 this.main.Open(Page.Party);
+                break;
+            case "goals":
+                this.main.Open(Page.Goals);
+                break;
+            case "week":
+                this.main.Open(Page.Week);
                 break;
             case "chores":
                 this.main.Open(Page.Chores);

@@ -158,6 +158,8 @@ internal sealed class Session : IDisposable
     private Routine? eating;
     private DateTime? dangerSince;
     private Dictionary<uint, int> bagsBefore = [];
+    private readonly HashSet<(uint Job, uint Duty)> gearTried = [];
+    private (int Have, int Most) tomestonesBefore;
 
     public Session(Configuration config, Catalog catalog, PathLibrary paths, Navigation navigation, BossMod bossMod, Rotation rotation, RunHistory history, Messenger messenger, Learned learned)
     {
@@ -494,6 +496,7 @@ internal sealed class Session : IDisposable
         this.endReason = null;
         this.ownFavorites = this.config.Crucible.List;
         this.wasTold = false;
+        this.gearTried.Clear();
         this.Reached = Milestones.None;
         this.TimesStuck = this.Defeats = 0;
         this.StartedAt = DateTime.Now;
@@ -532,7 +535,7 @@ internal sealed class Session : IDisposable
 
         if (!this.options.IsMember)
             next = this.ChooseGearset(next);
-        if (this.Team.Role == TeamRole.Leader && (next.IsLeveling || next.Mode is not (EntryMode.Matched or EntryMode.Unrestricted)))
+        if (this.Team.Role == TeamRole.Leader && (next.IsOpen || next.Mode is not (EntryMode.Matched or EntryMode.Unrestricted)))
         {
             this.Skip(next, "A team can only play with a real or an unrestricted party.");
             return;
@@ -561,9 +564,9 @@ internal sealed class Session : IDisposable
             return;
         }
 
-        if (next.IsLeveling)
+        if (next.IsOpen)
         {
-            if (this.ResolveLeveling(next) is not { } best)
+            if ((next.IsWeekly ? this.ResolveTomestones(next) : this.ResolveLeveling(next)) is not { } best)
                 return;
             next = best;
         }
@@ -609,8 +612,11 @@ internal sealed class Session : IDisposable
             level = CompanionRules.LevelOf(this.entrances.Scions, Player.Role, level, this.config.Trust, this.config.TrustMembers);
         }
 
-        var best = Leveling.Choose(this.catalog.Duties, mode, level, Player.Facts(true).ItemLevel,
-            x => this.catalog.IsUnlocked(x) && this.paths.Find(x.TerritoryId) is not null);
+        if (this.NeedsGear(leveling, mode, level))
+            return null;
+        var best = this.config.LevelFastest
+            ? Leveling.ChooseFastest(this.catalog.Duties, mode, level, Player.ItemLevel, this.CanPlay, this.history.Runs)
+            : Leveling.Choose(this.catalog.Duties, mode, level, Player.ItemLevel, this.CanPlay);
         if (best is null)
         {
             this.Refuse(leveling, "No duty for this level is unlocked, has a path and fits the gear.");
@@ -618,6 +624,30 @@ internal sealed class Session : IDisposable
         }
 
         return PlanEntry.Duty(best.Id, mode);
+    }
+
+    private bool CanPlay(DutyInfo duty) => this.catalog.IsUnlocked(duty) && this.paths.Find(duty.TerritoryId, Player.JobId) is not null;
+
+    private PlanEntry? ResolveTomestones(PlanEntry weekly)
+    {
+        if (TomestoneSource.Choose(this.catalog.Duties, Player.Level, Player.ItemLevel, this.CanPlay, this.history.Runs) is { } best)
+            return PlanEntry.Duty(best.Id, EntryMode.Support);
+        this.Refuse(weekly, "No dungeon with Duty Support that gives limited tomestones is unlocked, has a path and fits the gear.");
+        return null;
+    }
+
+    /// <summary>When a better duty only asks for better gear, that comes first. Once for each duty and job, since it may not work.</summary>
+    private bool NeedsGear(PlanEntry leveling, EntryMode mode, int level)
+    {
+        if (!this.config.GearForLevel || this.options.Bare)
+            return false;
+        var now = Leveling.Choose(this.catalog.Duties, mode, level, Player.ItemLevel, this.CanPlay);
+        var next = Leveling.Choose(this.catalog.Duties, mode, level, int.MaxValue, this.CanPlay);
+        if (next is null || next.RequiredItemLevel <= Player.ItemLevel || now is not null && now.RequiredLevel >= next.RequiredLevel || !this.gearTried.Add((Player.JobId, next.Id)))
+            return false;
+        this.Write($"{next.Name} needs item level {next.RequiredItemLevel}, and yours is {Player.ItemLevel}");
+        this.StartErrand(Step.Do(new BuyGearRoutine(this.config, this.errands, this.ChoreBook[ChoreKind.Gear]).Run(next.RequiredItemLevel)), $"Looking for gear for {next.Name}", null);
+        return true;
     }
 
     /// <summary>The entry with the gearset to play it with. Whoever changed the job for one entry has their own back for the next.</summary>
@@ -949,6 +979,7 @@ internal sealed class Session : IDisposable
         this.recovery = this.config.LearnFromDefeats ? this.learned.Memory.CareIn(duty.Id) & Care.Eat : Care.None;
         this.recoverySince = default;
         this.bagsBefore = Bags.Counts();
+        this.tomestonesBefore = Player.WeeklyTomestones;
         this.Write($"Entered {duty.Name}");
         this.rotation.Start();
         this.bossMod.Start(Player.Role, this.config);
@@ -1289,6 +1320,7 @@ internal sealed class Session : IDisposable
         LevelOf = Gearsets.LevelOf,
         HasJobToLevel = x => Catalog.NextJob(x, this.unfit) is not null,
         CountItem = Bags.Count,
+        HasLearned = Collection.Has,
         KnowsSpell = BlueMagic.Knows,
         IsCollected = this.ChoreBook.Glamour.HasAllOf,
     };
@@ -1314,6 +1346,7 @@ internal sealed class Session : IDisposable
                 ItemLevel = Player.ItemLevel,
                 Deaths = this.deaths,
                 Experience = this.before.Job == Player.JobId ? Math.Max(Player.Experience - this.before.Experience, 0) : 0,
+                Tomestones = this.tomestonesBefore.Have < this.tomestonesBefore.Most ? Math.Max(Player.WeeklyTomestones.Have - this.tomestonesBefore.Have, 0) : null,
                 Success = success,
                 Character = Svc.PlayerState.CharacterName,
             });

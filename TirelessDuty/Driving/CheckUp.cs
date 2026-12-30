@@ -79,7 +79,7 @@ internal sealed class CheckUp(App app)
     {
         if (app.Catalog.FindProblem(app.Catalog.Fit(entry)) is { } problem)
             return problem;
-        if (entry.IsRoulette || entry.IsLeveling || app.Catalog.Duty(entry.Id) is not { Kind: DutyKind.Dungeon } duty || entry.Mode == EntryMode.Matched && Player.Role != JobRole.Tank)
+        if (entry.IsRoulette || entry.IsOpen || app.Catalog.Duty(entry.Id) is not { Kind: DutyKind.Dungeon } duty || entry.Mode == EntryMode.Matched && Player.Role != JobRole.Tank)
             return null;
         return app.Paths.Find(duty.TerritoryId, Player.JobId) is null ? "There is no path for it, so you would have to walk yourself" : null;
     }

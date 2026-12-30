@@ -208,6 +208,18 @@ public sealed class Configuration : IPluginConfiguration
     /// <summary>Deaths after which a duty without other players is given up.</summary>
     public int MostDeaths { get; set; } = 5;
 
+    /// <summary>Plays what gave the most experience per hour so far, and not just what the level says.</summary>
+    public bool LevelFastest { get; set; } = true;
+
+    /// <summary>Puts on better gear when the next duty for the level asks for it.</summary>
+    public bool GearForLevel { get; set; } = true;
+
+    /// <summary>Buys what is missing for it from NPCs.</summary>
+    public bool BuyGear { get; set; }
+
+    /// <summary>For one duty.</summary>
+    public int MostGilForGear { get; set; } = 30000;
+
     /// <summary>Remembers places without a way, and how to get past them.</summary>
     public bool RepairPaths { get; set; } = true;
 

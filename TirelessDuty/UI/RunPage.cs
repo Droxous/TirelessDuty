@@ -172,6 +172,8 @@ internal sealed class RunPage(App app, Widgets ui, Action openDuties, Action ope
             ImGui.TableNextColumn();
             ImGui.AlignTextToFramePadding();
             Widgets.Text(ModeName(entry.Mode), Theme.Muted);
+            if (entry.UntilItem > 0 || entry.UntilCollected)
+                Widgets.Text(entry.UntilCollected ? "until all is collected" : $"until {(entry.UntilCount > 1 ? $"{entry.UntilCount} " : "")}{this.items.Name(entry.UntilItem)}", Theme.Accent);
 
             ImGui.TableNextColumn();
             if (entry.IsRoulette)
@@ -248,7 +250,7 @@ internal sealed class RunPage(App app, Widgets ui, Action openDuties, Action ope
             }
 
             ImGui.TableNextColumn();
-            if (!entry.EndsWithLevel)
+            if (!entry.EndsWithGoal)
             {
                 var runs = entry.Runs;
                 ImGui.SetNextItemWidth(90 * app.Scale);

@@ -159,6 +159,11 @@ internal static unsafe class Bags
         return skills;
     }
 
+    public static bool CanWear(Item item, uint job) => JobsOf(item.ClassJobCategory.RowId).Contains(job);
+
+    /// <summary>Where it is worn. For a ring the first of the two.</summary>
+    public static GearPlace? PlaceOf(Item item) => SlotsOf(item) is [var first, ..] && Enum.IsDefined((GearPlace)first) ? (GearPlace)first : null;
+
     /// <summary>Where it can be worn, in the order that gearsets use as well.</summary>
     private static List<int> SlotsOf(Item item)
     {
