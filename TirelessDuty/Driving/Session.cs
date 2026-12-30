@@ -61,6 +61,7 @@ internal sealed class Session : IDisposable
     private static readonly TimeSpan WorthWaiting = TimeSpan.FromSeconds(20);
     private static readonly TimeSpan DangerLimit = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan RecoveryLimit = TimeSpan.FromSeconds(120);
+    private static readonly TimeSpan WearBackLimit = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan RollLimit = TimeSpan.FromSeconds(60);
     private static readonly TimeSpan LootArrives = TimeSpan.FromSeconds(4);
 
@@ -177,6 +178,9 @@ internal sealed class Session : IDisposable
     private int queuedWith;
     private DateTime? waitingSince;
     private DateTime wearAgain;
+
+    /// <summary>A gearset to put back on after a stop, because crafting changed it, and until when that is tried.</summary>
+    private (int Gearset, DateTime Until, ulong Character) wearBack;
 
     public Session(Configuration config, Catalog catalog, PathLibrary paths, Navigation navigation, BossMod bossMod, Rotation rotation, RunHistory history, Messenger messenger, Learned learned)
     {
@@ -392,7 +396,11 @@ internal sealed class Session : IDisposable
         // Only a queue that was started from here.
         if (this.Stage == Stage.Queueing && this.submitted && DutyFinder.State is not (ClientQueue.None or ClientQueue.InContent))
             DutyFinder.Withdraw();
+        // The crafters.
+        var changedJob = this.Stage == Stage.Queueing && this.queuedWith > 0 && Player.JobId is >= 8 and <= 15 && !Gearsets.IsWorn(this.queuedWith);
         this.Release();
+        if (changedJob)
+            this.wearBack = (this.queuedWith, DateTime.UtcNow + WearBackLimit, Svc.PlayerState.ContentId);
         this.IsPaused = false;
         this.Stage = Stage.Idle;
         this.Status = reason;
@@ -456,7 +464,11 @@ internal sealed class Session : IDisposable
     {
         this.Team.Update(this);
         if (!this.IsRunning)
+        {
+            this.WearBack();
             return;
+        }
+
         if (this.IsPaused && Svc.ClientState.IsLoggedIn)
             return;
 
@@ -526,6 +538,7 @@ internal sealed class Session : IDisposable
         this.wasTold = false;
         this.gearTried.Clear();
         this.startedInside = false;
+        this.wearBack = default;
         this.oneByOne = false;
         this.Reached = Milestones.None;
         this.TimesStuck = this.Defeats = 0;
@@ -867,6 +880,23 @@ internal sealed class Session : IDisposable
         this.work.Dispose();
         (this.work, this.chore) = (null, null);
         this.navigation.Stop();
+    }
+
+    /// <summary>Artisan needs a moment to stop, so this is tried for a while.</summary>
+    private void WearBack()
+    {
+        if (this.wearBack.Gearset == 0)
+            return;
+        if (DateTime.UtcNow > this.wearBack.Until || Svc.PlayerState.ContentId != this.wearBack.Character || Gearsets.IsWorn(this.wearBack.Gearset))
+        {
+            this.wearBack = default;
+            return;
+        }
+
+        if (!Player.IsReady || Player.InDuty || DateTime.UtcNow < this.wearAgain)
+            return;
+        this.wearAgain = DateTime.UtcNow.AddSeconds(2);
+        Gearsets.Wear(this.wearBack.Gearset);
     }
 
     /// <summary>Whether nothing is in the way of the duty. Puts the job back on that was queued with.</summary>

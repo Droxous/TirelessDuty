@@ -100,7 +100,7 @@ internal sealed class HistoryPage(App app, Widgets ui)
         foreach (var (name, time) in this.waits)
         {
             ImGui.TableNextRow();
-            Cell(name, Theme.Text);
+            NameCell(name);
             Cell(RoleName(time.Role), Theme.Muted);
             Cell($"{time.From} to {time.To} o'clock", Theme.Muted);
             Cell(Format(time.Average), Theme.Text);
@@ -131,7 +131,7 @@ internal sealed class HistoryPage(App app, Widgets ui)
         foreach (var (name, sum) in this.byDuty)
         {
             ImGui.TableNextRow();
-            Cell(name, Theme.Text);
+            NameCell(name);
             Cell($"{sum.Done} of {sum.Runs}", sum.Done < sum.Runs ? Theme.Warning : Theme.Muted);
             Cell(sum.Done == 0 ? "" : Format(sum.Average), Theme.Text);
             Cell(sum.Done == 0 ? "" : Format(sum.Fastest), Theme.Good);
@@ -234,6 +234,13 @@ internal sealed class HistoryPage(App app, Widgets ui)
             Cell(run.Deaths == 0 ? "" : run.Deaths.ToString(), Theme.Warning);
             Cell(Format(TimeSpan.FromSeconds(run.Seconds)), Theme.Text);
         }
+    }
+
+    /// <summary>The game's own name of a duty.</summary>
+    private static void NameCell(string name)
+    {
+        ImGui.TableNextColumn();
+        Widgets.Said(name, Theme.Text);
     }
 
     private static void Cell(string text, Vector4 color)
