@@ -125,6 +125,8 @@ internal sealed class Session : IDisposable
     public bool IsPaused { get; private set; }
 
     /// <summary>The path in use and the place in it, or null.</summary>
+    public CrucibleStop? BoardGoal => (this.driver as CrucibleDriver)?.Goal;
+
     public PathDriver? PathDriver => this.driver as PathDriver;
 
     public RunPlan? Plan => this.plan;
@@ -178,21 +180,27 @@ internal sealed class Session : IDisposable
     }
 
     /// <summary>Does a single chore right now. Returns why it can't, or null.</summary>
-    public string? Do(ChoreKind kind)
+    public string? Do(ChoreKind kind) => this.Do([kind]);
+
+    /// <summary>Does several chores one after the other, as far as they are needed by then.</summary>
+    public string? Do(IReadOnlyList<ChoreKind> kinds)
     {
         if (this.IsRunning)
             return "Something is running already.";
         if (Player.InDuty || !Player.IsLoggedIn)
             return "That isn't possible here.";
-        var wanted = this.ChoreBook[kind];
-        if (wanted.FindProblem() is { } problem)
-            return problem;
-        if (!wanted.IsNeeded())
-            return $"{wanted.Title}: there is nothing to do.";
+        var wanted = this.ChoreBook[kinds[0]];
+        if (kinds.Count == 1)
+        {
+            if (wanted.FindProblem() is { } problem)
+                return problem;
+            if (!wanted.IsNeeded())
+                return $"{wanted.Title}: there is nothing to do.";
+        }
 
         this.Begin([], new StopRules(), new SessionOptions());
-        this.chores = new Queue<Chore>([wanted]);
-        this.afterwards = () => this.Stop(this.lastProblem ?? $"{wanted.Title}: done.");
+        this.chores = new Queue<Chore>(kinds.Select(x => this.ChoreBook[x]));
+        this.afterwards = () => this.Stop(this.lastProblem ?? (kinds.Count == 1 ? $"{wanted.Title}: done." : "All done."));
         this.Go(Stage.Chores);
         return null;
     }
@@ -484,6 +492,9 @@ internal sealed class Session : IDisposable
     private void DoChores(ChoreTime time, Action next)
     {
         this.chores = this.options.Bare ? [] : this.ChoreBook.Due(time, this.plan!.Completed + this.plan.Failed);
+        // The Crucible is entered where the last run of it ends, so going home in between only costs time.
+        if (time == ChoreTime.Between && this.plan!.Next(this.Facts()).Entry?.Mode == EntryMode.Crucible)
+            this.chores = new Queue<Chore>(this.chores.Where(x => x is not HomeChore));
         this.afterwards = next;
         this.Go(Stage.Chores);
     }
@@ -820,7 +831,7 @@ internal sealed class Session : IDisposable
         }
 
         this.navigation.Stop();
-        if (waited < TimeSpan.FromSeconds(this.mode == EntryMode.Matched ? this.config.LeaveDelay : 3))
+        if (waited < TimeSpan.FromSeconds(this.mode == EntryMode.Matched ? this.config.LeaveDelay : this.config.OwnLeaveDelay))
         {
             this.Status = "The duty is done. Leaving in a moment";
             return;

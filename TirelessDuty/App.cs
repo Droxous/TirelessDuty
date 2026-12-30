@@ -32,6 +32,8 @@ internal sealed class App : IDisposable
         Svc.PluginInterface.ActivePluginsChanged += this.OnPluginsChanged;
     }
 
+    public event Action? OpenRequested;
+
     public Configuration Config { get; }
 
     public Profiles Profiles { get; }
@@ -168,6 +170,8 @@ internal sealed class App : IDisposable
 
     private void OnLogin()
     {
+        if (this.Config.OpenAtLogin)
+            this.OpenRequested?.Invoke();
         // A list that visits several characters goes on with what it started with.
         if (this.Session.IsRunning || !this.Config.ProfileOf.TryGetValue(Svc.PlayerState.ContentId, out var name) || name == this.Config.Profile)
             return;

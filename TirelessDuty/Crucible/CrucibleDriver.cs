@@ -131,7 +131,7 @@ internal sealed class CrucibleDriver : IDriver
             this.runner = this.StartAt(before.Index);
     }
 
-    private static CrucibleBoard? ReadBoard(DutyInfo duty)
+    public static CrucibleBoard? ReadBoard(DutyInfo duty)
     {
         try
         {
@@ -144,6 +144,9 @@ internal sealed class CrucibleDriver : IDriver
             return null;
         }
     }
+
+    /// <summary>Where the walk across the board leads next, when it doesn't follow a path.</summary>
+    public CrucibleStop? Goal => this.walk?.Goal;
 
     private static Vector2 Flat(Vector3 position) => new(position.X, position.Z);
 

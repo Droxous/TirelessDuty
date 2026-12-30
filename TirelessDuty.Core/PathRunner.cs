@@ -263,6 +263,9 @@ public sealed class PathRunner(PathCursor cursor, IPathPace? pace = null)
         this.StartAt(closest);
     }
 
+    /// <summary>Goes on without finishing the current step.</summary>
+    public void Skip(IPathActions actions) => this.Next(actions);
+
     public void StartAt(int step)
     {
         var steps = cursor.Path.Steps;

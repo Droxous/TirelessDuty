@@ -42,11 +42,14 @@ internal sealed class EndChore(Configuration config) : Chore
     public override string? FindProblem() =>
         config.AtTheEnd is EndAction.MultiMode or EndAction.NightMode && !AutoRetainer.IsAvailable ? "AutoRetainer isn't installed." : null;
 
-    public override bool IsNeeded() => config.AtTheEnd != EndAction.Nothing || config.EndSound > 0;
+    public override bool IsNeeded() => config.AtTheEnd != EndAction.Nothing || config.EndSound > 0 || config.EndSoundFile.Length > 0;
 
     public override IEnumerable<Step> Run()
     {
-        GameChat.Play(config.EndSound);
+        if (config.EndSoundFile.Length == 0)
+            GameChat.Play(config.EndSound);
+        else if (SoundFile.Play(config.EndSoundFile, config.EndSoundVolume) is { } silent)
+            Svc.Log.Warning($"{config.EndSoundFile}: {silent}");
         var action = config.AtTheEnd;
         if (action == EndAction.Nothing)
             yield break;

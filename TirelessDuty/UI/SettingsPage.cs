@@ -153,6 +153,7 @@ internal sealed class SettingsPage(App app, Widgets ui)
         }
 
         this.Toggle("Leave when it is done", this.Config.Leave, x => this.Config.Leave = x, "Off: Tireless Duty stops after the first duty and leaves you inside.");
+        this.Number("seconds before leaving without real players", this.Config.OwnLeaveDelay, 0, 300, x => this.Config.OwnLeaveDelay = x);
         this.Toggle("Pull wall to wall with NPCs", this.Config.WallToWall, x => this.Config.WallToWall = x, "Uses the steps of a path that are made for it. Never with real players.");
         if (this.Config.WallToWall)
             this.DrawJobs();
@@ -346,12 +347,14 @@ internal sealed class SettingsPage(App app, Widgets ui)
 
     private void DrawDisplay()
     {
+        this.Toggle("Open Tireless Duty when you log in", this.Config.OpenAtLogin, x => this.Config.OpenAtLogin = x);
         ui.SectionTitle("Small window");
         this.Toggle("Show it", this.Config.ShowOverlay, x => this.Config.ShowOverlay = x);
         this.Toggle("Only while something is running", this.Config.OverlayOnlyWhenRunning, x => this.Config.OverlayOnlyWhenRunning = x);
         this.Toggle("With buttons for the chores", this.Config.OverlayChores, x => this.Config.OverlayChores = x);
         this.Toggle("Lock its place", this.Config.OverlayLocked, x => this.Config.OverlayLocked = x);
         this.Toggle("Without a background", this.Config.OverlayPlain, x => this.Config.OverlayPlain = x);
+        this.Toggle("Grow upwards", this.Config.OverlayGrowsUp, x => this.Config.OverlayGrowsUp = x, "For a place at the bottom of the screen.");
 
         ui.SectionTitle("World");
         this.Number("steps of the path are drawn", this.Config.DrawSteps, 0, 50, x => this.Config.DrawSteps = x);

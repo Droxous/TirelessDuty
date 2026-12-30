@@ -1,7 +1,11 @@
+using System.Globalization;
+using Dalamud.Bindings.ImGui;
 using Dalamud.Game.Command;
 using Dalamud.Interface.Windowing;
 using Dalamud.Plugin;
 using TirelessDuty.Core;
+using TirelessDuty.Crucible;
+using TirelessDuty.Game;
 using TirelessDuty.UI;
 
 namespace TirelessDuty;
@@ -16,9 +20,15 @@ public sealed class Plugin : IDalamudPlugin
         ("start", "Start the list"),
         ("here", "Play the duty you are in"),
         ("stop", "Stop whatever is running"),
+        ("run", $"Run a duty, for example \"{RunRequest.Example}\" or \"run leveling 90\""),
         ("pause", "Pause, or go on"),
+        ("skip", "Leave out the current step of the path"),
         ("daily", "Put today's roulettes on the list and start"),
         ("do", "Do a single chore, for example \"do repair\""),
+        ("cards", "Open card packs, learn the cards and sell the others"),
+        ("flag", "Walk to the flag on the map"),
+        ("target", "Copy the number of your target, for a path"),
+        ("board", "Show or hide the map of the Crucible"),
         ("profile", "Switch to a profile, for example \"profile Default\""),
         ("overlay", "Show or hide the small window"),
         ("duties", "Open the duties"),
@@ -41,7 +51,11 @@ public sealed class Plugin : IDalamudPlugin
         this.main = new MainWindow(this.app);
         this.windows.AddWindow(this.main);
         this.windows.AddWindow(new Overlay(this.app, this.OpenMain));
+        this.windows.AddWindow(new BoardWindow(this.app));
         this.drawing = new PathDrawing(this.app);
+        this.app.OpenRequested += this.OpenMain;
+        // The plugin may be loaded after the login.
+        this.main.IsOpen = this.app.Config.OpenAtLogin && Svc.ClientState.IsLoggedIn;
 
         Svc.Commands.AddHandler(Command, new CommandInfo(this.OnCommand)
         {
@@ -69,6 +83,7 @@ public sealed class Plugin : IDalamudPlugin
         if (this.ownsShortCommand)
             Svc.Commands.RemoveHandler(ShortCommand);
         this.windows.RemoveAllWindows();
+        SoundFile.Stop();
         this.app.Dispose();
     }
 
@@ -85,6 +100,27 @@ public sealed class Plugin : IDalamudPlugin
             Say($"There are the chores {string.Join(", ", Enum.GetNames<ChoreKind>()).ToLowerInvariant()}.");
         else if (this.app.Session.Do(kind) is { } problem)
             Say(problem);
+    }
+
+    private void RunDuty(string wanted)
+    {
+        try
+        {
+            if (this.app.Session.Start([RunRequest.Read(wanted, this.app.Catalog.Duties)], this.app.Config.Rules) is { } problem)
+                Svc.Chat.PrintError(problem, "Tireless Duty");
+        }
+        catch (FormatException e)
+        {
+            Svc.Chat.PrintError(e.Message, "Tireless Duty");
+        }
+    }
+
+    private string? WalkToFlag()
+    {
+        if (this.app.Session.IsRunning)
+            return "Stop what is running first.";
+        // Tireless Navigation says itself what it does about the flag.
+        return this.app.Navigation.FindProblem() ?? (Svc.Commands.ProcessCommand("/tln moveflag") ? null : "Tireless Navigation doesn't answer.");
     }
 
     private void OnCommand(string command, string arguments)
@@ -111,6 +147,39 @@ public sealed class Plugin : IDalamudPlugin
                 break;
             case "pause":
                 this.app.Session.Pause(!this.app.Session.IsPaused);
+                break;
+            case "run":
+                this.RunDuty(value);
+                break;
+            case "skip":
+                if (this.app.Session.PathDriver is { } driver)
+                    driver.Skip();
+                else
+                    Say("There is no path to skip a step of.");
+                break;
+            case "cards":
+                if (this.app.Session.Do([ChoreKind.Coffers, ChoreKind.UseCards, ChoreKind.SellCards]) is { } unable)
+                    Say(unable);
+                break;
+            case "flag":
+                if (this.WalkToFlag() is { } blocked)
+                    Say(blocked);
+                break;
+            case "target":
+                if (Svc.Targets.Target is { } target)
+                {
+                    ImGui.SetClipboardText(target.BaseId.ToString(CultureInfo.InvariantCulture));
+                    Say($"{target.Name}: {target.BaseId}, copied.");
+                }
+                else
+                {
+                    Say("Target something first.");
+                }
+
+                break;
+            case "board":
+                this.app.Config.Crucible.ShowBoard = !this.app.Config.Crucible.ShowBoard;
+                this.app.ConfigChanged();
                 break;
             case "do":
                 this.DoChore(value);

@@ -23,6 +23,7 @@ internal sealed class Overlay : Window
     private readonly Widgets ui;
     private readonly Action openMain;
     private IDisposable? theme;
+    private float height;
 
     public Overlay(App app, Action openMain)
         : base("Tireless Duty###TirelessDutyOverlay", Always)
@@ -46,6 +47,11 @@ internal sealed class Overlay : Window
 
     public override void Draw()
     {
+        var now = ImGui.GetWindowHeight();
+        if (this.app.Config.OverlayGrowsUp && this.height > 0 && now != this.height)
+            ImGui.SetWindowPos(ImGui.GetWindowPos() + new Vector2(0, this.height - now));
+        this.height = now;
+
         var session = this.app.Session;
         if (session.IsRunning)
         {

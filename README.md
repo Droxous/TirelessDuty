@@ -1,25 +1,35 @@
 # Tireless Duty
 
-A Dalamud plugin for FFXIV that queues for duties and plays them: with Duty Support, with an unrestricted party, or with real players through the Duty Finder.
+A Dalamud plugin for FFXIV that queues for duties and plays them: with the game's NPCs, with an unrestricted party, with several of your own characters, or with real players through the Duty Finder. In between it looks after your gear and your bags.
 
 > **New, and not tested in the running game yet.** The decisions behind it (paths, queue, list, party) have automatic tests. Everything that touches the game only compiles against the current Dalamud so far. Start with one dungeon in Duty Support and watch it.
 
 ## What it does
 
 - **Queues** for dungeons, trials, raids, alliance raids, guildhests and roulettes. It checks what came up before it accepts: a duty or party setting you didn't ask for is declined. If you leave the queue yourself, it stops.
-- **Works through a list**, with a number of runs for each entry, or over and over until a level, a time or a number of runs. *Add today's roulettes* puts every roulette on it that still has its bonus.
+- **Enters everything else too**: Duty Support, Trust, squadron missions, variant dungeons, the Hall of the Novice and the Crucible of the Unbroken.
+- **Works through a list**, with a number of runs, a gearset and a route for each entry. *Leveling* always takes the best dungeon for your level. *Add today's roulettes* puts every roulette on it that still has its bonus.
+- **Stops when you want**: at a level or item level, after a time or a number of runs, with certain items or blue magic spells, when the rested bonus is used up, or when your bags are full. Then it can play a sound, log out, close the game, shut the computer down or start AutoRetainer.
 - **Plays** depending on the duty and your role:
 
 | | How |
 |---|---|
-| Duty Support or unrestricted, with a path | leads along the path |
+| NPCs or unrestricted, with a path | leads along the path |
 | Trial or raid without a path | walks to the boss and fights |
 | Real party, any role but tank | follows the tank, also through doors, and opens coffers |
 | Real party, tank in a dungeon with a path | leads, and waits for whoever falls behind |
 | Real party, tank in a dungeon without a path | you walk, it fights |
 
 - **Learns paths.** While it follows a party through a dungeon it has no path for, it writes the way down. You can also record one yourself.
-- **Tidies up between runs**: repairs your gear with Dark Matter and sends commands to your other plugins, such as `/junkaway desynth`.
+- **Does chores** before, between and after runs: repairs (yourself or at a mender), better gear, coffers, materia, desynthesis, Grand Company deliveries, Triple Triad cards, armoire and glamour dresser, retainers, food and potions, going home, and commands of other plugins such as `/junkaway desynth`.
+- **Gets out of trouble**: it notices when it doesn't get anywhere, goes back a few steps, has the map rebuilt, and gives up with a reason instead of running against a wall.
+- **Keeps a history** of your runs, and **profiles** of all settings, also one for each character.
+
+## Several of your own characters
+
+Each character runs in its own game with Tireless Duty. Under *Settings, Team* one of them leads, and the others come along: into the party, into the queue, and step by step along the leader's path. Everyone waits until all have done a step.
+
+All of them need the same password. It isn't sent, but what follows isn't encrypted, so only use this on your own computer or in a network you trust. Other computers are let in only if you allow it.
 
 ## What it works with
 
@@ -30,6 +40,10 @@ A Dalamud plugin for FFXIV that queues for duties and plays them: with Duty Supp
 | **JunkAway** | tidying up between runs |
 | BossMod or BossModReborn | dodging |
 | Wrath Combo or Rotation Solver | fighting |
+| AutoRetainer | retainers, deliveries, multi mode |
+| Lifestream | changing the character |
+| Gearsetter | knowing better gear |
+| GlamourLog | skipping duties whose glamour you have |
 
 ## Paths
 
@@ -37,17 +51,37 @@ Tireless Duty comes without paths. It gets them from three places:
 
 1. what it learned while following a party (switch them on under *Paths* after a look),
 2. what you recorded,
-3. the folder of an AutoDuty that you have or had installed. The files are only read. Of the 315 in its current version, 281 consist only of steps that Tireless Duty knows. The rest need something that isn't supported here and are shown with the reason.
+3. the folder of an AutoDuty that you have or had installed. The files are only read. Of the 315 in its current version, 314 consist only of steps that Tireless Duty knows. The other one is shown with the reason.
+
+You can choose the path for each duty and job, and change it step by step in the editor. The next steps can be drawn into the world.
 
 A path can only send commands for your own actions, a few gestures, and the plugins that move and fight. It can't write in the chat.
 
 ## Commands
 
-`/tirelessduty` or `/td` opens the window. With `start`, `here`, `stop`, `daily`, `paths` or `settings` behind it, it does that right away. `here` plays the duty you are in.
+`/tirelessduty` or `/td` opens the window. With one of these behind it, it does that right away:
+
+| | |
+|---|---|
+| `start`, `stop`, `pause` | the list |
+| `run sastasha unrestricted 5` | one duty. `support`, `trust`, `squadron`, `unrestricted` or `players`, and the number of runs |
+| `run leveling trust 90` | the best dungeon each time, until that level |
+| `daily` | today's roulettes |
+| `here` | plays the duty you are in |
+| `skip` | leaves out the current step |
+| `do repair` | a single chore. `do` alone lists them |
+| `cards` | opens card packs, learns the cards and sells the others |
+| `profile Default` | switches to a profile |
+| `flag` | walks to the flag on the map |
+| `target` | copies the number of your target, for a path |
+| `overlay`, `board` | the small window, the map of the Crucible |
+| `duties`, `chores`, `paths`, `history`, `settings` | opens that page |
 
 ## Not there yet
 
-Trust, squadrons, variant and criterion dungeons, the Masked Carnivale and the Hall of the Novice. Repairs at a mender, materia, and switching gear sets between runs. Rolling on loot is up to you.
+- Rolling on loot is up to you.
+- For the Crucible there is one list each of favorite familiars and items. For several, use profiles.
+- Melee jobs stand anywhere or always behind an enemy, as you choose. AutoDuty can also ask Avarice for the side that the next attack needs.
 
 ## Before you use it with real players
 
@@ -65,7 +99,7 @@ Automation is against the terms of FFXIV, and accounts have been banned for it. 
 | `TirelessDuty.Run(uint duty, int mode, int runs)` → `string` | starts it. Why it can't, or empty |
 | `TirelessDuty.Stop()` | stops |
 
-`duty` is a row of `ContentFinderCondition`. `mode` is 0 for Duty Support, 1 for real players (only if you allow that in the settings) and 2 for an unrestricted party.
+`duty` is a row of `ContentFinderCondition`. `mode` is 0 for Duty Support, 1 for real players (only if you allow that in the settings), 2 for an unrestricted party, 3 for Trust, 4 for a squadron, 5 for a variant dungeon, 6 for the Hall of the Novice and 7 for the Crucible.
 
 ## Building
 

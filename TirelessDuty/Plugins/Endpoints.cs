@@ -25,7 +25,7 @@ internal sealed class Endpoints : IDisposable
         this.Answer(this.own, "TirelessDuty.IsRunning", () => app.Session.IsRunning);
         this.Answer(this.own, "TirelessDuty.GetStatus", () => app.Session.Status);
         this.Answer<uint, bool>(this.own, "TirelessDuty.HasPath", territory => app.Paths.Find(territory) is not null);
-        // The mode is 0 for Duty Support, 1 for other players and 2 for an unrestricted party. An empty answer means that it works.
+        // The mode is a number of EntryMode. An empty answer means that it works.
         this.Answer<uint, int, string>(this.own, "TirelessDuty.GetProblem", (duty, mode) => this.FindProblem(duty, mode) ?? "");
         this.Answer<uint, int, int, string>(this.own, "TirelessDuty.Run", (duty, mode, runs) =>
             this.FindProblem(duty, mode) ?? app.Session.Start([PlanEntry.Duty(duty, (EntryMode)mode, runs)], new StopRules(), ForOthers(true)) ?? "");
