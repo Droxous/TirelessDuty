@@ -30,9 +30,10 @@ internal sealed class SettingsPage(App app, Widgets ui)
         (Gearsetter.Name, "Knows better gear."),
         (Stylist.Name, "Knows better gear, for all gearsets."),
         (GlamourLog.Name, "Stores glamour, and knows what is missing."),
-        (Knightshopper.Name, "Spends currencies."),
+        (TirelessShopper.Name, "Buys what is on your lists."),
+        (Knightshopper.Name, "Buys what is on your lists."),
         (Artisan.Name, "Crafts while you wait in the queue."),
-        ("JunkAway", "Tidies up the bags."),
+        (JunkAway.Name, "Tidies up the bags."),
     ];
 
     private readonly CruciblePanel crucible = new(app, ui);

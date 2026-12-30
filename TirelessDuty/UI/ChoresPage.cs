@@ -199,6 +199,10 @@ internal sealed class ChoresPage(App app, Widgets ui)
                     this.Toggle("Travel with the company's tickets", this.Config.UseTickets, x => this.Config.UseTickets = x);
                 break;
 
+            case ChoreKind.Shop when TirelessShopper.IsUsed:
+                this.DrawShoppingLists();
+                break;
+
             case ChoreKind.Shop:
                 this.Choose("##shop", this.Config.ShopWith, x => x switch
                 {
@@ -268,6 +272,26 @@ internal sealed class ChoresPage(App app, Widgets ui)
 
         if (this.Config.BellTerritory == 0)
             this.Choose("##bellhome", this.Config.BellHome, NameOf, x => this.Config.BellHome = x);
+    }
+
+    private void DrawShoppingLists()
+    {
+        var lists = app.Session.ChoreBook.Shopper.Lists;
+        if (lists.Length == 0)
+        {
+            Widgets.Wrapped("Make a list in Tireless Shopper first.", Theme.Muted);
+            return;
+        }
+
+        ImGui.SetNextItemWidth(ComboWidth * app.Scale);
+        using var combo = ImRaii.Combo(Language.Of("Shopping list"), lists.FirstOrDefault(x => x.Id == this.Config.ShopList).Name ?? Language.Of("Choose one"));
+        if (!combo)
+            return;
+        foreach (var (id, name) in lists)
+        {
+            if (ImGui.Selectable($"{name}##{id}", id == this.Config.ShopList))
+                this.Change(() => this.Config.ShopList = id);
+        }
     }
 
     private void DrawCommands()
