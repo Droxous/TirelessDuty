@@ -62,7 +62,8 @@ All of them need the same password. It isn't sent, but what follows isn't encryp
 | **JunkAway** | tidying up between runs |
 | BossMod or BossModReborn | dodging |
 | Artisan | crafting in the queue |
-| Wrath Combo or Rotation Solver | fighting |
+| **Tireless Combat** | fighting |
+| Wrath Combo or Rotation Solver | fighting, when Tireless Combat isn't installed |
 | Avarice | knowing where the next attack wants you to stand |
 | LazyLoot | rolling on the loot of a party |
 | AutoRetainer | retainers, deliveries, multi mode |

@@ -1,48 +1,39 @@
 using Dalamud.Plugin.Ipc;
+using TirelessDuty.Core;
 using TirelessDuty.Game;
 
 namespace TirelessDuty.Plugins;
 
-/// <summary>Fights with Wrath Combo or Rotation Solver.</summary>
+/// <summary>Fights with Tireless Combat, Wrath Combo or Rotation Solver.</summary>
 internal sealed class Rotation(Configuration config) : IDisposable
 {
+    private const string TirelessName = "TirelessCombat";
     private const string WrathName = "WrathCombo";
     private const string SolverName = "RotationSolver";
 
-    /// <summary>Numbers of Wrath Combo's options.</summary>
-    private const int InCombatOnly = 0;
-    private const int Targets = 1;
-    private const int Healing = 2;
-    private const int AutoRez = 9;
-    private const int AutoCleanse = 11;
-    private const int IncludeNpcs = 12;
+    /// <summary>Often enough to notice that control was lost, for example after a change of the job.</summary>
+    private static readonly TimeSpan KeepEvery = TimeSpan.FromSeconds(2);
 
-    private readonly ICallGateSubscriber<bool> wrathReady = Svc.PluginInterface.GetIpcSubscriber<bool>("WrathCombo.IPCReady");
-    private readonly ICallGateSubscriber<string, string, Guid?> register = Svc.PluginInterface.GetIpcSubscriber<string, string, Guid?>("WrathCombo.RegisterForLease");
-    private readonly ICallGateSubscriber<Guid, bool, int> setState = Svc.PluginInterface.GetIpcSubscriber<Guid, bool, int>("WrathCombo.SetAutoRotationState");
-    private readonly ICallGateSubscriber<Guid, int> setJobReady = Svc.PluginInterface.GetIpcSubscriber<Guid, int>("WrathCombo.SetCurrentJobAutoRotationReady");
-    private readonly ICallGateSubscriber<Guid, object, object, int> setOption = Svc.PluginInterface.GetIpcSubscriber<Guid, object, object, int>("WrathCombo.SetAutoRotationConfigState");
-    private readonly ICallGateSubscriber<Guid, object> release = Svc.PluginInterface.GetIpcSubscriber<Guid, object>("WrathCombo.ReleaseControl");
-
-    /// <summary>Wrath Combo's number for whoever has the least health now.</summary>
-    private const int LowestCurrentHealth = 2;
+    private readonly ComboLease tireless = new(new ComboCalls(TirelessName));
+    private readonly ComboLease wrath = new(new ComboCalls(WrathName));
 
     private RotationChoice used = RotationChoice.None;
-    private Guid? lease;
+    private DateTime keptAt;
     private bool isLed;
 
     /// <summary>What fights, as it is set up and installed now.</summary>
     public RotationChoice Choice => config.Rotation switch
     {
-        RotationChoice.Automatic => Ipc.IsLoaded(WrathName) ? RotationChoice.WrathCombo : Ipc.IsLoaded(SolverName) ? RotationChoice.RotationSolver : RotationChoice.None,
+        RotationChoice.Automatic => Ipc.IsLoaded(TirelessName) ? RotationChoice.TirelessCombat : Ipc.IsLoaded(WrathName) ? RotationChoice.WrathCombo : Ipc.IsLoaded(SolverName) ? RotationChoice.RotationSolver : RotationChoice.None,
         var choice => choice,
     };
 
     public string? FindProblem() => this.Choice switch
     {
+        RotationChoice.TirelessCombat when !Ipc.IsLoaded(TirelessName) => "Tireless Combat isn't installed or switched off.",
         RotationChoice.WrathCombo when !Ipc.IsLoaded(WrathName) => "Wrath Combo isn't installed or switched off.",
         RotationChoice.RotationSolver when !Ipc.IsLoaded(SolverName) => "Rotation Solver isn't installed or switched off.",
-        RotationChoice.None when config.Rotation == RotationChoice.Automatic => "Neither Wrath Combo nor Rotation Solver is installed, so you have to fight yourself.",
+        RotationChoice.None when config.Rotation == RotationChoice.Automatic => "Tireless Combat isn't installed, so you have to fight yourself. Wrath Combo and Rotation Solver work too.",
         _ => null,
     };
 
@@ -51,41 +42,53 @@ internal sealed class Rotation(Configuration config) : IDisposable
     {
         this.used = this.Choice;
         this.isLed = isLed;
-        if (this.used == RotationChoice.WrathCombo && !this.StartWrath())
+        this.keptAt = DateTime.UtcNow;
+        if (this.used == RotationChoice.RotationSolver)
+            this.Set(true);
+        else if (this.Lease is { } lease && !lease.Start((int)this.Targeting))
         {
-            Chat.Complain("Wrath Combo didn't let Tireless Duty fight. Look at its own settings.");
+            Chat.Complain(this.used == RotationChoice.TirelessCombat
+                ? "Tireless Combat didn't let Tireless Duty fight. Look at its own settings."
+                : "Wrath Combo didn't let Tireless Duty fight. Look at its own settings.");
             this.used = RotationChoice.None;
         }
-
-        this.Set(true);
     }
 
     public void Set(bool on)
     {
-        switch (this.used)
-        {
-            case RotationChoice.WrathCombo when this.lease is { } id:
-                Ipc.Ask(() => this.setState.InvokeFunc(id, on), 0);
-                break;
-            case RotationChoice.RotationSolver:
-                Svc.Commands.ProcessCommand(on ? this.isLed ? "/rotation Manual" : "/rotation Auto" + this.NameForSolver() : "/rotation Off");
-                break;
-        }
+        this.Lease?.Set(on);
+        if (this.used == RotationChoice.RotationSolver)
+            Svc.Commands.ProcessCommand(on ? this.isLed ? "/rotation Manual" : "/rotation Auto" + this.NameForSolver() : "/rotation Off");
+    }
+
+    /// <summary>On every frame of a duty.</summary>
+    public void Update()
+    {
+        if (this.Lease is not { } lease || DateTime.UtcNow - this.keptAt < KeepEvery)
+            return;
+        this.keptAt = DateTime.UtcNow;
+        lease.Keep();
     }
 
     public void Stop()
     {
         if (this.used == RotationChoice.RotationSolver)
             this.Set(false);
-        if (this.lease is { } id)
-            Ipc.Tell(() => this.release.InvokeAction(id));
-        this.lease = null;
+        this.tireless.Stop();
+        this.wrath.Stop();
         this.used = RotationChoice.None;
     }
 
     public void Dispose() => this.Stop();
 
-    private Targeting Targeting => this.isLed ? Targeting.Mine : Game.Player.Role == Core.JobRole.Tank ? config.TankTargets : config.OtherTargets;
+    private ComboLease? Lease => this.used switch
+    {
+        RotationChoice.TirelessCombat => this.tireless,
+        RotationChoice.WrathCombo => this.wrath,
+        _ => null,
+    };
+
+    private Targeting Targeting => this.isLed ? Targeting.Mine : Player.Role == JobRole.Tank ? config.TankTargets : config.OtherTargets;
 
     private string NameForSolver() => this.Targeting switch
     {
@@ -98,20 +101,28 @@ internal sealed class Rotation(Configuration config) : IDisposable
         _ => "",
     };
 
-    private bool StartWrath()
+    /// <summary>A call that fails counts as refused, but never as lost control.</summary>
+    private sealed class ComboCalls(string plugin) : IComboCalls
     {
-        if (!Ipc.Ask(this.wrathReady.InvokeFunc, false))
-            return false;
-        this.lease ??= Ipc.Ask(() => this.register.InvokeFunc(Svc.PluginInterface.InternalName, "Tireless Duty"), null);
-        if (this.lease is not { } id)
-            return false;
+        private const int Failed = -1;
 
-        Ipc.Ask(() => this.setJobReady.InvokeFunc(id), 0);
-        // It never starts a fight by itself: whoever leads does.
-        foreach (var option in (int[])[InCombatOnly, AutoRez, AutoCleanse, IncludeNpcs])
-            Ipc.Ask(() => this.setOption.InvokeFunc(id, option, true), 0);
-        Ipc.Ask(() => this.setOption.InvokeFunc(id, Healing, LowestCurrentHealth), 0);
-        Ipc.Ask(() => this.setOption.InvokeFunc(id, Targets, (int)this.Targeting), 0);
-        return true;
+        private readonly ICallGateSubscriber<bool> ready = Svc.PluginInterface.GetIpcSubscriber<bool>($"{plugin}.IPCReady");
+        private readonly ICallGateSubscriber<string, string, Guid?> register = Svc.PluginInterface.GetIpcSubscriber<string, string, Guid?>($"{plugin}.RegisterForLease");
+        private readonly ICallGateSubscriber<Guid, bool, int> setState = Svc.PluginInterface.GetIpcSubscriber<Guid, bool, int>($"{plugin}.SetAutoRotationState");
+        private readonly ICallGateSubscriber<Guid, int> setJobReady = Svc.PluginInterface.GetIpcSubscriber<Guid, int>($"{plugin}.SetCurrentJobAutoRotationReady");
+        private readonly ICallGateSubscriber<Guid, object, object, int> setOption = Svc.PluginInterface.GetIpcSubscriber<Guid, object, object, int>($"{plugin}.SetAutoRotationConfigState");
+        private readonly ICallGateSubscriber<Guid, object> release = Svc.PluginInterface.GetIpcSubscriber<Guid, object>($"{plugin}.ReleaseControl");
+
+        public bool IsReady() => Ipc.Ask(this.ready.InvokeFunc, false);
+
+        public Guid? Register() => Ipc.Ask(() => this.register.InvokeFunc(Svc.PluginInterface.InternalName, "Tireless Duty"), null);
+
+        public int SetState(Guid lease, bool on) => Ipc.Ask(() => this.setState.InvokeFunc(lease, on), Failed);
+
+        public int SetJobReady(Guid lease) => Ipc.Ask(() => this.setJobReady.InvokeFunc(lease), Failed);
+
+        public int SetOption(Guid lease, int option, object value) => Ipc.Ask(() => this.setOption.InvokeFunc(lease, option, value), Failed);
+
+        public void Release(Guid lease) => Ipc.Tell(() => this.release.InvokeAction(lease));
     }
 }

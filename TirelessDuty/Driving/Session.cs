@@ -1077,6 +1077,7 @@ internal sealed class Session : IDisposable
         }
 
         this.RollLoot();
+        this.rotation.Update();
         this.bossMod.UpdatePositional();
         this.Observe();
         this.Watch();
