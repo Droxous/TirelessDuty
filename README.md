@@ -60,6 +60,7 @@ All of them need the same password. It isn't sent, but what follows isn't encryp
 | **Tireless** | runs its dungeons here without a change, as long as AutoDuty isn't installed, and does the quests that open a duty |
 | **Tireless Boss** | dodging, telling when it is safe to walk on, and what defeated you |
 | **JunkAway** | tidying up between runs |
+| **Tireless Shopper** | buying one of your shopping lists. With Knightshopper installed, that does it |
 | BossMod or BossModReborn | dodging |
 | Artisan | crafting in the queue |
 | **Tireless Combat** | fighting |

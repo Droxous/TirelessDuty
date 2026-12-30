@@ -6,7 +6,7 @@ using TirelessDuty.Plugins;
 namespace TirelessDuty.Chores;
 
 /// <summary>Commands such as "/junkaway desynth". They don't say when they are done, so the character has to be idle for a while.</summary>
-internal sealed class CommandChore(Configuration config, Navigation navigation) : Chore
+internal sealed class CommandChore(Configuration config, Navigation navigation, JunkAway junkAway) : Chore
 {
     private const double Limit = 600;
 
@@ -30,7 +30,7 @@ internal sealed class CommandChore(Configuration config, Navigation navigation) 
             DateTime? idle = null;
             yield return Step.Until(() =>
             {
-                idle = !Player.IsLoading && Player.IsReady && !navigation.IsUsedByOthers ? idle ?? DateTime.UtcNow : null;
+                idle = !Player.IsLoading && Player.IsReady && !navigation.IsUsedByOthers && !junkAway.IsBusy ? idle ?? DateTime.UtcNow : null;
                 return DateTime.UtcNow - idle >= Calm;
             }, Limit);
         }
