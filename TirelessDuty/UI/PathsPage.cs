@@ -114,6 +114,15 @@ internal sealed class PathsPage(App app, Widgets ui)
             ImGui.TableNextColumn();
             ImGui.AlignTextToFramePadding();
             Widgets.Text(name, stored.Path.IsRunnable ? Theme.Text : Theme.Faint);
+            if (app.Learned.Memory.Paths.GetValueOrDefault(stored.Id) is { Steps.Count: > 0 } notes)
+            {
+                ImGui.SameLine();
+                if (ui.IconButton("forget", FontAwesomeIcon.Lightbulb,
+                    $"Learned about {notes.Steps.Count} places: {notes.Steps.Values.Count(x => x.Works != Detour.None)} with another way, {notes.Steps.Values.Count(x => x.Deaths > 0)} with defeats. Click to forget it",
+                    notes.IsHopeless ? Theme.Warning : Theme.Accent))
+                    app.Learned.ForgetPath(stored.Id);
+            }
+
             if (stored.Path.Problems.Count > 0)
                 ui.Tooltip(string.Join("\n", stored.Path.Problems));
 

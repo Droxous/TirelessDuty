@@ -18,16 +18,17 @@ internal sealed class App : IDisposable
     {
         this.Config = Configuration.Load();
         this.Catalog = new Catalog();
-        this.Paths = new PathLibrary(this.Config);
+        this.Paths = new PathLibrary(this.Config, this.Learned);
         this.Navigation = new Navigation();
         this.BossMod = new BossMod();
         this.Rotation = new Rotation(this.Config);
         this.Profiles = new Profiles(this.Config);
         this.History = new RunHistory(Path.Combine(Svc.PluginInterface.GetPluginConfigDirectory(), "runs.jsonl"));
         this.Messenger = new Messenger(this.Config);
-        this.Session = new Session(this.Config, this.Catalog, this.Paths, this.Navigation, this.BossMod, this.Rotation, this.History, this.Messenger);
+        this.Session = new Session(this.Config, this.Catalog, this.Paths, this.Navigation, this.BossMod, this.Rotation, this.History, this.Messenger, this.Learned);
         this.attention = new Attention(this.Config, this.Session, this.Messenger);
         this.TimedStart = new TimedStart(this);
+        this.CheckUp = new CheckUp(this);
         this.endpoints = new Endpoints(this);
         Svc.Framework.Update += this.OnUpdate;
         Svc.ClientState.Login += this.OnLogin;
@@ -59,6 +60,10 @@ internal sealed class App : IDisposable
     public Messenger Messenger { get; }
 
     public Quests Quests { get; } = new();
+
+    public Learned Learned { get; } = new();
+
+    public CheckUp CheckUp { get; }
 
     public TimedStart TimedStart { get; }
 
@@ -171,6 +176,7 @@ internal sealed class App : IDisposable
         {
             this.Session.Update();
             this.TimedStart.Update();
+            this.CheckUp.Update();
             Rendering.Hide(this.Config.HideWorld && this.Session is { IsRunning: true, IsPaused: false });
             if (this.Recorder is { } recorder && Player.InDuty && !Player.IsLoading)
                 recorder.Observe(this.Session.Look());

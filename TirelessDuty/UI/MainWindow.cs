@@ -13,6 +13,7 @@ internal enum Page
     Chores,
     Paths,
     History,
+    Check,
     Log,
     Settings,
 }
@@ -27,6 +28,7 @@ internal sealed class MainWindow : Window
     private readonly ChoresPage chores;
     private readonly PathsPage paths;
     private readonly HistoryPage history;
+    private readonly CheckPage check;
     private readonly LogPage log;
     private readonly SettingsPage settings;
     private Page page;
@@ -42,6 +44,7 @@ internal sealed class MainWindow : Window
         this.chores = new ChoresPage(app, this.ui);
         this.paths = new PathsPage(app, this.ui);
         this.history = new HistoryPage(app, this.ui);
+        this.check = new CheckPage(app, this.ui);
         this.log = new LogPage(app, this.ui);
         this.settings = new SettingsPage(app, this.ui);
         this.Size = new Vector2(900, 620);
@@ -97,6 +100,9 @@ internal sealed class MainWindow : Window
             case Page.History:
                 this.history.Draw();
                 break;
+            case Page.Check:
+                this.check.Draw();
+                break;
             case Page.Log:
                 this.log.Draw();
                 break;
@@ -119,6 +125,7 @@ internal sealed class MainWindow : Window
         this.DrawNavigation(Page.Chores, FontAwesomeIcon.Broom, "Chores");
         this.DrawNavigation(Page.Paths, FontAwesomeIcon.Route, "Paths");
         this.DrawNavigation(Page.History, FontAwesomeIcon.History, "History");
+        this.DrawNavigation(Page.Check, FontAwesomeIcon.Stethoscope, "Check");
         this.DrawNavigation(Page.Log, FontAwesomeIcon.List, "Log");
         this.DrawNavigation(Page.Settings, FontAwesomeIcon.Cog, "Settings");
     }

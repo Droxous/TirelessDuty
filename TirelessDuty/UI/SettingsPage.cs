@@ -16,7 +16,7 @@ internal sealed class SettingsPage(App app, Widgets ui)
     private static readonly (string Name, string What)[] Partners =
     [
         ("TirelessNavigation", "Walks. Nothing works without it."),
-        ("BossMod", "Dodges in fights. BossMod or BossModReborn."),
+        ("BossMod", "Dodges in fights. Tireless Boss, BossMod or BossModReborn."),
         ("WrathCombo", "Fights. Wrath Combo or Rotation Solver."),
         ("RotationSolver", "Fights. Wrath Combo or Rotation Solver."),
         (AutoRetainer.Name, "Sends out retainers and submersibles, also of other characters."),
@@ -184,7 +184,12 @@ internal sealed class SettingsPage(App app, Widgets ui)
         this.Toggle("Pull wall to wall in an unrestricted party", this.Config.UnrestrictedWallToWall, x => this.Config.UnrestrictedWallToWall = x);
         this.Number("defeats before giving up without real players", this.Config.MostDeaths, 0, 50, x => this.Config.MostDeaths = x);
 
+        this.Toggle("Learn from defeats", this.Config.LearnFromDefeats, x => this.Config.LearnFromDefeats = x,
+            "After a defeat it waits until your strong actions are ready. After two by the same enemy it also eats what you picked under Chores, wears better gear before the next run and pulls less, until the duty is won.");
+
         ui.SectionTitle("Paths");
+        this.Toggle("Repair paths", this.Config.RepairPaths, x => this.Config.RepairPaths = x,
+            "Where there is no way on it tries to get past, and remembers what worked. It rests before places where you died, and takes another path when one didn't work twice in a row.");
         this.Toggle("Learn paths", this.Config.LearnPaths, x => this.Config.LearnPaths = x, "Writes down the way through a dungeon without a path. It is only used once you switch it on.");
         this.Toggle("Use the paths of an installed AutoDuty", this.Config.UseAutoDutyPaths, x =>
         {
@@ -213,7 +218,7 @@ internal sealed class SettingsPage(App app, Widgets ui)
         this.Choose("As a tank", this.Config.TankTargets, NameOf, x => this.Config.TankTargets = x);
         this.Choose("As anyone else", this.Config.OtherTargets, NameOf, x => this.Config.OtherTargets = x);
 
-        ui.SectionTitle("Where to stand", "BossMod or BossModReborn dodges, when it is installed.");
+        ui.SectionTitle("Where to stand", "Tireless Boss, BossMod or BossModReborn dodges, when it is installed.");
         this.Range("yalms from the target in melee", this.Config.MeleeRange, x => this.Config.MeleeRange = x);
         this.Range("yalms from the target from afar", this.Config.FarRange, x => this.Config.FarRange = x);
         this.Toggle("Stay behind the target with melee jobs", this.Config.KeepBehind, x => this.Config.KeepBehind = x);

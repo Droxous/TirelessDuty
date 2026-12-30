@@ -84,6 +84,9 @@ internal sealed class World(BossMod bossMod) : IPathWorld
         return this.bosses[npc.BaseId] = ranked || bossMod.Knows(npc.BaseId);
     }
 
+    /// <summary>Whom the character fights, or the strongest of them. Null outside of fights.</summary>
+    public static IBattleNpc? Opponent() => Enemies(60).Where(x => x.StatusFlags.HasFlag(StatusFlags.InCombat)).MaxBy(x => x.MaxHp);
+
     /// <summary>Enemies that can be attacked, the closest first.</summary>
     public static IEnumerable<IBattleNpc> Enemies(float radius)
     {
