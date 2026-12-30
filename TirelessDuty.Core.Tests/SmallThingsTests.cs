@@ -19,6 +19,15 @@ public class SmallThingsTests
     }
 
     [Fact]
+    public void ChangingItCountsForTheNextTime()
+    {
+        // The moment of the change counts as the last start.
+        var timer = new StartTimer { On = true, Minute = 19 * 60 };
+        Assert.False(timer.IsDue(Monday.AddHours(19.3), Monday.AddHours(19.25)));
+        Assert.True(timer.IsDue(Monday.AddHours(19), Monday.AddHours(18)));
+    }
+
+    [Fact]
     public void TheDayIsTheOneItWasDueOn()
     {
         var timer = new StartTimer { On = true, Minute = (23 * 60) + 50, Days = [DayOfWeek.Monday] };

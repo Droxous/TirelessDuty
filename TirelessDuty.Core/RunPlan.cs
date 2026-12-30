@@ -51,6 +51,9 @@ public sealed record PlanFacts(DateTime Now, int Level, int FreeSlots, Func<byte
 
     public bool HasWeeklyTomestones { get; init; }
 
+    /// <summary>The level of the job of a gearset, or zero when there is none with this number.</summary>
+    public Func<int, int> LevelOf { get; init; } = _ => 0;
+
     /// <summary>What the player's version of the game allows.</summary>
     public int MostLevel { get; init; } = int.MaxValue;
 
@@ -95,8 +98,6 @@ public sealed class RunPlan(IReadOnlyList<PlanEntry> entries, StopRules rules, D
             return Stop($"{this.failuresInARow} runs in a row didn't work.");
         if (rules.Runs > 0 && rules.Repeat && this.Completed >= rules.Runs)
             return Stop($"All {rules.Runs} runs are done.");
-        if (rules.Level > 0 && facts.Level >= rules.Level)
-            return Stop($"You reached level {facts.Level}.");
         if (rules.Minutes > 0 && facts.Now - started >= TimeSpan.FromMinutes(rules.Minutes))
             return Stop("The time is up.");
         if (rules.FreeSlots > 0 && facts.FreeSlots < rules.FreeSlots)
@@ -119,8 +120,12 @@ public sealed class RunPlan(IReadOnlyList<PlanEntry> entries, StopRules rules, D
             for (; this.current < entries.Count; this.current++)
             {
                 var entry = entries[this.current];
-                if (this.left[this.current] > 0 && !this.skipped[this.current] && !this.IsDone(entry, facts))
-                    return new PlanChoice(entry, "");
+                if (this.left[this.current] <= 0 || this.skipped[this.current] || this.IsDone(entry, facts))
+                    continue;
+                // With all jobs each one has a level of its own.
+                return rules.Level > 0 && !entry.AllJobs && facts.Level >= rules.Level
+                    ? Stop($"You reached level {facts.Level}.")
+                    : new PlanChoice(entry, "");
             }
 
             if (!rules.Repeat)
@@ -133,13 +138,6 @@ public sealed class RunPlan(IReadOnlyList<PlanEntry> entries, StopRules rules, D
         return Stop(this.skipped.Contains(true) ? "Nothing on the list is left that works." :
             this.Completed > 0 ? "Everything on the list is done." :
             entries.All(x => x.IsRoulette) ? "Today's bonuses are already earned." : "Everything on the list is already reached.");
-    }
-
-    /// <summary>Goes on with the next entry, because this one has nothing left to do.</summary>
-    public void Complete()
-    {
-        if (this.current < this.left.Length)
-            this.left[this.current] = 0;
     }
 
     /// <summary>The game doesn't let the player in, and asking again won't change that.</summary>
@@ -170,8 +168,8 @@ public sealed class RunPlan(IReadOnlyList<PlanEntry> entries, StopRules rules, D
     private bool IsDone(PlanEntry entry, PlanFacts facts) =>
         entry is { IsRoulette: true, OnlyForBonus: true } && !facts.HasBonus((byte)entry.Id) ||
         rules.OnlyMissing && entry is { IsRoulette: false, IsLeveling: false } && facts.IsCollected(entry.Id) ||
-        // After a change of the gearset the level is another one, so that is looked at once the character wears it.
-        entry is { IsLeveling: true, AllJobs: false, UntilLevel: > 0, Gearset: 0 } && facts.Level >= Math.Min(entry.UntilLevel, facts.MostLevel) ||
+        entry is { IsLeveling: true, AllJobs: false, UntilLevel: > 0 } &&
+        (entry.Gearset == 0 ? facts.Level : facts.LevelOf(entry.Gearset)) >= Math.Min(entry.UntilLevel, facts.MostLevel) ||
         entry is { IsLeveling: true, AllJobs: true } && !facts.HasJobToLevel(entry);
 
     private static bool Reached<T>(List<T> goals, bool all, Func<T, bool> reached) => goals.Count > 0 && (all ? goals.All(reached) : goals.Any(reached));

@@ -43,14 +43,31 @@ public class LevelingTests
     }
 
     [Fact]
-    public void AnEntryWithoutAnythingLeftIsNoFailure()
+    public void TheLevelOfTheGearsetCounts()
     {
-        var plan = new RunPlan([PlanEntry.Leveling(EntryMode.Trust, 100), PlanEntry.Duty(1, EntryMode.Support)], new StopRules(), DateTime.UnixEpoch);
-        var facts = new PlanFacts(DateTime.UnixEpoch, 90, 100, _ => true);
+        var plan = new RunPlan([PlanEntry.Leveling(EntryMode.Trust, 100) with { Gearset = 3 }, PlanEntry.Duty(1, EntryMode.Support)], new StopRules(), DateTime.UnixEpoch);
+        // The job of the moment is there already, but the one of the gearset isn't.
+        var facts = new PlanFacts(DateTime.UnixEpoch, 100, 100, _ => true) { LevelOf = x => x == 3 ? 99 : 0 };
         Assert.True(plan.Next(facts).Entry!.IsLeveling);
-        plan.Complete();
-        Assert.Equal(1u, plan.Next(facts).Entry!.Id);
+        Assert.Equal(1u, plan.Next(facts with { LevelOf = _ => 100 }).Entry!.Id);
         Assert.Equal(0, plan.Failed);
+    }
+
+    [Fact]
+    public void AListThatStartsOverEndsWhenAllGearsetsAreThere()
+    {
+        var plan = new RunPlan([PlanEntry.Leveling(EntryMode.Trust, 90) with { Gearset = 3 }, PlanEntry.Leveling(EntryMode.Trust, 90) with { Gearset = 4 }],
+            new StopRules { Repeat = true }, DateTime.UnixEpoch);
+        Assert.Null(plan.Next(new PlanFacts(DateTime.UnixEpoch, 50, 100, _ => true) { LevelOf = _ => 90 }).Entry);
+    }
+
+    [Fact]
+    public void TheLevelToStopAtIsNotForAllJobs()
+    {
+        var plan = new RunPlan([PlanEntry.Leveling(EntryMode.Support, 90) with { AllJobs = true }, PlanEntry.Duty(1, EntryMode.Support)], new StopRules { Level = 90 }, DateTime.UnixEpoch);
+        var facts = new PlanFacts(DateTime.UnixEpoch, 100, 100, _ => true) { HasJobToLevel = _ => true };
+        Assert.True(plan.Next(facts).Entry!.AllJobs);
+        Assert.Contains("level 100", plan.Next(facts with { HasJobToLevel = _ => false }).Reason);
     }
 
     private static DutyInfo Dungeon(uint id, int level, int itemLevel, bool trust = false) =>

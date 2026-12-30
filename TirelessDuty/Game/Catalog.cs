@@ -160,9 +160,10 @@ internal sealed class Catalog
     {
         if (entry is { IsLeveling: true, AllJobs: true })
             return NextJob(entry, unfit) is { } set ? entry with { Gearset = set.Gearset } : entry;
-        if (entry is { IsRoulette: true, AsNeeded: true } && this.Roulette(entry.Id) is { } roulette)
+        if (entry is { IsRoulette: true, AsNeeded: true } && this.Roulette(entry.Id) is { } roulette && Player.PartySize <= 1)
         {
-            return JobChoice.ForRole(Gearsets.Sets(), this.NeedFor(roulette.Id), roulette.RequiredLevel, roulette.RequiredItemLevel, Gearsets.Current) is { } fitting
+            // In a party the others count on the role that is there.
+            return JobChoice.ForRole(Gearsets.Sets().Where(x => unfit?.Contains(x.Gearset) != true), this.NeedFor(roulette.Id), roulette.RequiredLevel, roulette.RequiredItemLevel, Gearsets.Current) is { } fitting
                 ? entry with { Gearset = fitting.Gearset }
                 : entry;
         }
@@ -195,14 +196,15 @@ internal sealed class Catalog
     {
         if (!Player.IsLoggedIn)
             return "You aren't logged in.";
+        if (entry.IsLeveling && Player.PartySize > 1)
+            return "Leveling with NPCs is only for one player. Leave the party first.";
         // The gearset decides about the job and the level, so the rest is looked at once it is worn.
         if (entry.Gearset > 0 && !Gearsets.IsWorn(entry.Gearset))
             return Gearsets.Exists(entry.Gearset) ? null : $"There is no gearset {entry.Gearset}.";
         if (entry.IsLeveling)
         {
             return Player.Role == JobRole.None ? "Change to a combat job first." :
-                Player.Level < Leveling.FirstLevel ? "Your level is too low for this kind of leveling." :
-                Player.Facts(true).PartySize > 1 ? "Leveling with NPCs is only for one player. Leave the party first." : null;
+                Player.Level < Leveling.FirstLevel ? "Your level is too low for this kind of leveling." : null;
         }
 
         if (entry.IsRoulette && JobGroups.IsLimited(Player.JobId))
