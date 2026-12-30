@@ -1,6 +1,6 @@
 <Project Sdk="Dalamud.NET.Sdk/15.0.0">
   <PropertyGroup>
-    <Version>0.6.0.1</Version>
+    <Version>0.6.1.0</Version>
     <Name>Tireless Duty</Name>
     <Author>Droxous</Author>
     <Punchline>Queues for dungeons, trials, raids and roulettes, and plays them with NPCs or real parties.</Punchline>
