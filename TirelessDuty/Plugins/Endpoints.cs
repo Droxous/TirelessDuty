@@ -29,7 +29,7 @@ internal sealed class Endpoints : IDisposable
         // The mode is a number of EntryMode. An empty answer means that it works.
         this.Answer<uint, int, string>(this.own, "TirelessDuty.GetProblem", (duty, mode) => this.FindProblem(duty, mode) ?? "");
         this.Answer<uint, int, int, string>(this.own, "TirelessDuty.Run", (duty, mode, runs) =>
-            this.FindProblem(duty, mode) ?? app.Session.Start([PlanEntry.Duty(duty, (EntryMode)mode, runs)], new StopRules(), ForOthers(true)) ?? "");
+            this.FindProblem(duty, mode) ?? app.Session.Start([PlanEntry.Duty(duty, (EntryMode)mode, runs)], new StopRules { FreeSlots = 0, Failures = 1 }, ForOthers(true)) ?? "");
         this.Act(this.own, "TirelessDuty.Stop", () => app.Session.Stop("Stopped by another plugin."));
         this.Refresh();
     }

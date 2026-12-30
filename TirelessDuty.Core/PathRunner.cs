@@ -101,6 +101,9 @@ public sealed class PathRunner(PathCursor cursor, IPathPace? pace = null, PathNo
     /// <summary>In a fight without anyone to hit it walks on after this.</summary>
     private static readonly TimeSpan NobodyLimit = TimeSpan.FromSeconds(60);
 
+    /// <summary>A boss may be out of reach for a while in the middle of the fight.</summary>
+    private static readonly TimeSpan BossGoneLimit = TimeSpan.FromMinutes(3);
+
     /// <summary>A cutscene may put the character somewhere else, which says nothing about the way.</summary>
     private static readonly TimeSpan CutsceneCounts = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan WalkPause = TimeSpan.FromSeconds(2);
@@ -193,6 +196,9 @@ public sealed class PathRunner(PathCursor cursor, IPathPace? pace = null, PathNo
 
     /// <summary>A fight began while it was in use.</summary>
     private bool wasHit;
+
+    /// <summary>The fight goes on, but there has been nobody to hit for a long time.</summary>
+    private bool isDeserted;
     private int usedAgain;
 
     /// <summary>The other ways that are used in this run, by step.</summary>
@@ -320,7 +326,7 @@ public sealed class PathRunner(PathCursor cursor, IPathPace? pace = null, PathNo
             return RunnerState.Running;
         }
 
-        if (!world.InCombat)
+        if (!world.InCombat || hasNobody)
             this.spent += passed;
         if (this.spent > StepLimit)
             return this.Fail(actions, $"Step {cursor.Index} took too long.");
@@ -441,7 +447,18 @@ public sealed class PathRunner(PathCursor cursor, IPathPace? pace = null, PathNo
 
         this.diedAt = null;
         if (Vector3.Distance(place, world.Position) < SentBack)
+        {
+            // The boss may be back at full health. When the fight is still going on, it is seen again right away.
+            if (this.sawBoss)
+            {
+                this.sawBoss = this.walked = false;
+                this.calm = TimeSpan.Zero;
+                this.stoodAt = null;
+                this.loot.Forget();
+            }
+
             return false;
+        }
 
         cursor.ReturnFromDeath();
         this.loot.Forget();
@@ -482,7 +499,7 @@ public sealed class PathRunner(PathCursor cursor, IPathPace? pace = null, PathNo
     private bool HasNobody(PathStep step, IPathWorld world, TimeSpan passed)
     {
         this.nobody = !world.InCombat ? TimeSpan.Zero : world.Attackers == 0 && !world.InBossFight ? this.nobody + passed : TimeSpan.Zero;
-        return this.nobody >= NobodyLimit && step.Kind == StepKind.Move;
+        return this.isDeserted = this.nobody >= (step.Kind == StepKind.Boss ? BossGoneLimit : NobodyLimit);
     }
 
     private RunnerState? Walk(DateTime now, PathStep step, IPathWorld world, IPathActions actions, bool mayWalk)
@@ -535,7 +552,7 @@ public sealed class PathRunner(PathCursor cursor, IPathPace? pace = null, PathNo
                 return null;
             case WalkState.Failed:
                 this.walkAgain = now + WalkPause;
-                return ++this.walkFailures >= WalkTries ? this.Rescue(actions) : RunnerState.Running;
+                return ++this.walkFailures >= WalkTries ? this.Rescue(world, actions) : RunnerState.Running;
             default:
                 return RunnerState.Running;
         }
@@ -570,7 +587,7 @@ public sealed class PathRunner(PathCursor cursor, IPathPace? pace = null, PathNo
     }
 
     /// <summary>Tries another way to a step that can't be reached, before it gives up.</summary>
-    private RunnerState Rescue(IPathActions actions)
+    private RunnerState Rescue(IPathWorld world, IPathActions actions)
     {
         this.stuckAt = Math.Max(this.stuckAt ?? 0, cursor.Index);
         this.walkFailures = 0;
@@ -582,6 +599,10 @@ public sealed class PathRunner(PathCursor cursor, IPathPace? pace = null, PathNo
             var back = 0;
             // Nothing is done twice on the way back: a used door doesn't open again.
             while (back < cursor.Style.ReturnSteps && cursor.Index - back - 1 >= 0 && cursor.Path.Steps[cursor.Index - back - 1].Kind is StepKind.Move or StepKind.Note)
+                back++;
+            // But one that can still be used may never have opened.
+            if (cursor.Style.ReturnSteps > 0 && cursor.Index - back - 1 is >= 0 and var before && cursor.Path.Steps[before] is { Kind: StepKind.Interact } door &&
+                this.IdsOf(door).Any(x => world.Find(x) is { IsTargetable: true }))
                 back++;
             if (back > 0)
             {
@@ -688,6 +709,8 @@ public sealed class PathRunner(PathCursor cursor, IPathPace? pace = null, PathNo
                 // No coffer opens in a fight, and a path may lead here without stopping for one.
                 if (world.InCombat)
                 {
+                    if (this.isDeserted)
+                        return true;
                     actions.StopWalking();
                     this.acting = TimeSpan.Zero;
                     return false;
@@ -730,7 +753,7 @@ public sealed class PathRunner(PathCursor cursor, IPathPace? pace = null, PathNo
 
             case StepKind.KillInRange:
                 var range = float.TryParse(step.Arg(0), System.Globalization.CultureInfo.InvariantCulture, out var radius) ? radius : 15;
-                return !world.InCombat && !actions.Engage(range);
+                return (!world.InCombat || this.isDeserted) && !actions.Engage(range);
 
             case StepKind.Boss:
                 return this.Boss(step, world, actions, passed, mayWalk, now, out stuck);
@@ -827,9 +850,11 @@ public sealed class PathRunner(PathCursor cursor, IPathPace? pace = null, PathNo
         }
     }
 
+    private uint[] IdsOf(PathStep step) => [.. step.Args.Select(x => x == Remembered ? this.remembered : uint.TryParse(x, out var id) ? id : 0).Where(x => x > 0)];
+
     private bool Interact(PathStep step, IPathWorld world, IPathActions actions)
     {
-        uint[] ids = [.. step.Args.Select(x => x == Remembered ? this.remembered : uint.TryParse(x, out var id) ? id : 0).Where(x => x > 0)];
+        var ids = this.IdsOf(step);
         if (!world.IsReady)
         {
             // A cast, a talk, a cutscene or a loading screen: it worked. Only a question still has to be answered.
@@ -859,7 +884,7 @@ public sealed class PathRunner(PathCursor cursor, IPathPace? pace = null, PathNo
     private bool Boss(PathStep step, IPathWorld world, IPathActions actions, TimeSpan passed, bool mayWalk, DateTime now, out RunnerState? stuck)
     {
         stuck = null;
-        if (world.InCombat)
+        if (world.InCombat && !this.isDeserted)
         {
             this.sawBoss |= world.InBossFight;
             this.calm = TimeSpan.Zero;
