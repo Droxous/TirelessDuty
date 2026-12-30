@@ -243,14 +243,20 @@ public sealed class PathRunner(PathCursor cursor)
             (closest, best) = (i, distance);
         }
 
+        this.StartAt(closest);
+    }
+
+    public void StartAt(int step)
+    {
+        var steps = cursor.Path.Steps;
         // Settings before it still count.
-        for (var i = 0; i < closest; i++)
+        for (var i = 0; i < Math.Min(step, steps.Count); i++)
         {
             if (steps[i].Kind == StepKind.StopForCombat)
                 this.stopsForCombat = steps[i].IsOn;
         }
 
-        cursor.Jump(closest.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        cursor.Jump(step.ToString(System.Globalization.CultureInfo.InvariantCulture));
     }
 
     public void Release(IPathActions actions)

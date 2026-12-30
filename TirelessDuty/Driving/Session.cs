@@ -68,6 +68,7 @@ internal sealed class Session : IDisposable
     private QueueMachine? queue;
     private bool submitted;
     private DateTime enteredAt;
+    private int? firstStep;
 
     /// <summary>The way into a duty that isn't in the Duty Finder.</summary>
     private Routine? entering;
@@ -188,7 +189,8 @@ internal sealed class Session : IDisposable
     }
 
     /// <summary>Plays the duty the player is in already. Returns why it can't, or null.</summary>
-    public string? StartHere()
+    /// <param name="step">Where to begin on the path. Without it that is the closest step.</param>
+    public string? StartHere(int? step = null)
     {
         if (this.IsRunning)
             return "Something is running already.";
@@ -200,6 +202,7 @@ internal sealed class Session : IDisposable
         var found = Player.Companions().Count > 0 ? EntryMode.Matched : duty.HasSupport ? EntryMode.Support : EntryMode.Unrestricted;
         this.Begin([PlanEntry.Duty(duty.Id, found)], new StopRules(), new SessionOptions { Loot = this.config.Loot, Leave = this.config.Leave });
         this.entry = this.plan!.Entries[0];
+        this.firstStep = step;
         this.Go(Stage.InDuty);
         return null;
     }
@@ -652,8 +655,11 @@ internal sealed class Session : IDisposable
                 break;
             case DriveMode.Path:
                 var runner = new PathRunner(new PathCursor(path!.Path, style));
-                if (Svc.DutyState.IsDutyStarted)
+                if (this.firstStep is { } first)
+                    runner.StartAt(first);
+                else if (Svc.DutyState.IsDutyStarted)
                     runner.StartNear(Player.Position);
+                this.firstStep = null;
                 this.driver = new PathDriver(runner, path.Path, this.world, this.character);
                 this.Write($"Using the path {path.Path.Name}");
                 break;

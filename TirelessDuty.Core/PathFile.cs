@@ -51,6 +51,22 @@ public static class PathFile
         };
     }
 
+    /// <summary>A single step, for those who want to change everything about it.</summary>
+    public static string WriteStep(PathStep step) => JsonSerializer.Serialize(step, Options);
+
+    /// <exception cref="FormatException">The text isn't a step.</exception>
+    public static PathStep ReadStep(string json)
+    {
+        try
+        {
+            return JsonSerializer.Deserialize<PathStep>(json, Options) ?? throw new FormatException("This isn't a step.");
+        }
+        catch (Exception e) when (e is JsonException or NotSupportedException)
+        {
+            throw new FormatException("This isn't a step: " + e.Message, e);
+        }
+    }
+
     /// <summary>A point as [x, y, z].</summary>
     private sealed class PointConverter : JsonConverter<Vector3>
     {

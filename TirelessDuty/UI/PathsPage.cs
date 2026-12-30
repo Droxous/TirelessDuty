@@ -12,9 +12,16 @@ internal sealed class PathsPage(App app, Widgets ui)
 {
     private string search = "";
     private string? deleting;
+    private readonly PathEditor editor = new(app, ui);
 
     public void Draw()
     {
+        if (app.Editing is not null)
+        {
+            this.editor.Draw();
+            return;
+        }
+
         ui.Heading("Paths", "A path is the way through a dungeon. Tireless Duty learns them while it follows a party, reads those of an installed AutoDuty, and you can record your own.");
         this.DrawRecorder();
 
@@ -69,16 +76,18 @@ internal sealed class PathsPage(App app, Widgets ui)
 
     private void DrawTable()
     {
-        using var table = ImRaii.Table("paths", 4, ImGuiTableFlags.RowBg | ImGuiTableFlags.ScrollY | ImGuiTableFlags.SizingFixedFit, ImGui.GetContentRegionAvail());
+        using var table = ImRaii.Table("paths", 5, ImGuiTableFlags.RowBg | ImGuiTableFlags.ScrollY | ImGuiTableFlags.SizingFixedFit, ImGui.GetContentRegionAvail());
         if (!table)
             return;
         ImGui.TableSetupScrollFreeze(0, 1);
         ImGui.TableSetupColumn("On");
         ImGui.TableSetupColumn("Path", ImGuiTableColumnFlags.WidthStretch);
         ImGui.TableSetupColumn("From");
+        ImGui.TableSetupColumn("Used for");
         ImGui.TableSetupColumn("##delete");
         ImGui.TableHeadersRow();
 
+        var counts = app.Paths.All.Where(x => x.Path.IsRunnable && app.Paths.IsEnabled(x)).CountBy(x => x.Path.TerritoryId).ToDictionary();
         foreach (var stored in app.Paths.All)
         {
             var duty = app.Catalog.DutyIn(stored.Path.TerritoryId)?.Name;
@@ -113,8 +122,64 @@ internal sealed class PathsPage(App app, Widgets ui)
             Widgets.Text(stored.IsOwn ? "Yours" : "AutoDuty", Theme.Muted);
 
             ImGui.TableNextColumn();
+            if (stored.Path.IsRunnable && counts.GetValueOrDefault(stored.Path.TerritoryId) > 1)
+                this.DrawChoice(stored);
+
+            ImGui.TableNextColumn();
+            if (ui.IconButton("edit", FontAwesomeIcon.Edit, stored.IsOwn ? "Change it" : "Make a copy of your own and change that"))
+                this.Edit(stored);
             if (stored.IsOwn)
+            {
+                ImGui.SameLine(0, 0);
                 this.DrawDelete(stored);
+            }
+        }
+    }
+
+    /// <summary>Which of several paths is used, for the job of the moment or for all of them.</summary>
+    private void DrawChoice(StoredPath stored)
+    {
+        var territory = stored.Path.TerritoryId;
+        var isUsed = app.Paths.Find(territory, Player.JobId)?.Id == stored.Id;
+        ImGui.SetNextItemWidth(120 * app.Scale);
+        app.Config.PathChoices.TryGetValue(territory, out var choices);
+        var jobs = choices?.Where(x => x.Value == stored.Id && x.Key != 0).Select(x => HistoryPage.JobName(x.Key)).ToList() ?? [];
+        var isForAll = choices?.GetValueOrDefault(0u) == stored.Id;
+        var label = isForAll ? "All jobs" : jobs.Count > 0 ? string.Join(", ", jobs) : isUsed ? "You, now" : "";
+        using var combo = ImRaii.Combo("##for", label);
+        if (!combo)
+            return;
+        var job = Player.JobId;
+        if (ImGui.Selectable("All jobs", isForAll))
+            this.Choose(territory, 0, isForAll ? null : stored.Id);
+        if (job != 0 && ImGui.Selectable($"{HistoryPage.JobName(job)} only", choices?.GetValueOrDefault(job) == stored.Id))
+            this.Choose(territory, job, choices?.GetValueOrDefault(job) == stored.Id ? null : stored.Id);
+    }
+
+    private void Choose(uint territory, uint job, string? path)
+    {
+        app.Paths.Choose(territory, job, path);
+        app.ConfigChanged();
+    }
+
+    private void Edit(StoredPath stored)
+    {
+        if (stored.IsOwn)
+        {
+            app.Editing = (stored, new PathEdit(stored.Path));
+            return;
+        }
+
+        var copy = stored.Path with { Name = $"{stored.Path.Name} (mine)" };
+        try
+        {
+            var file = Path.Combine(app.Paths.OwnFolder, app.Paths.Save(copy));
+            app.Editing = (new StoredPath(file, copy, true), new PathEdit(copy));
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            Svc.Log.Error(e, "The path can't be copied");
+            Svc.Chat.PrintError($"The path can't be copied: {e.Message}", "Tireless Duty");
         }
     }
 

@@ -13,11 +13,19 @@ internal sealed class DutiesPage(App app, Widgets ui)
     private static readonly (DutyKind? Kind, string Name)[] Kinds =
     [
         (null, "Roulettes"), (DutyKind.Dungeon, "Dungeons"), (DutyKind.Trial, "Trials"), (DutyKind.Raid, "Raids"),
-        (DutyKind.AllianceRaid, "Alliance raids"), (DutyKind.Guildhest, "Guildhests"),
+        (DutyKind.AllianceRaid, "Alliance raids"), (DutyKind.Guildhest, "Guildhests"), (DutyKind.Variant, "Variant dungeons"),
+        (DutyKind.Lesson, "Hall of the Novice"), (DutyKind.Crucible, "Crucible"),
     ];
+
+    private static readonly EntryMode[] ForDungeons = [EntryMode.Support, EntryMode.Trust, EntryMode.Squadron, EntryMode.Matched, EntryMode.Unrestricted];
+    private static readonly EntryMode[] ForGroups = [EntryMode.Support, EntryMode.Matched, EntryMode.Unrestricted];
+
 
     private DutyKind? kind = DutyKind.Dungeon;
     private EntryMode mode;
+    private bool isLeveling;
+    private int untilLevel = 100;
+    private EntryMode levelWith;
     private string search = "";
     private bool onlyPossible = true;
 
@@ -33,12 +41,22 @@ internal sealed class DutiesPage(App app, Widgets ui)
             this.problemsAt = DateTime.UtcNow;
         }
 
-        for (var i = 0; i < Kinds.Length; i++)
+        if (ui.Chip("Leveling", null, this.isLeveling, Theme.Accent))
+            this.isLeveling = true;
+        foreach (var (value, name) in Kinds)
         {
-            if (i > 0)
-                ImGui.SameLine();
-            if (ui.Chip(Kinds[i].Name, null, this.kind == Kinds[i].Kind, Theme.Accent))
-                this.kind = Kinds[i].Kind;
+            // Goes on in the next line when there is no room.
+            ImGui.SameLine();
+            if (ImGui.GetContentRegionAvail().X < ImGui.CalcTextSize(name).X + (24 * app.Scale))
+                ImGui.NewLine();
+            if (ui.Chip(name, null, !this.isLeveling && this.kind == value, Theme.Accent))
+                (this.isLeveling, this.kind) = (false, value);
+        }
+
+        if (this.isLeveling)
+        {
+            this.DrawLeveling();
+            return;
         }
 
         if (this.kind is null)
@@ -48,15 +66,27 @@ internal sealed class DutiesPage(App app, Widgets ui)
             return;
         }
 
-        foreach (var option in Enum.GetValues<EntryMode>())
+        var options = this.kind switch
         {
-            if (option != EntryMode.Support)
+            DutyKind.Dungeon => ForDungeons,
+            DutyKind.Variant => [EntryMode.Variant],
+            DutyKind.Lesson => [EntryMode.Lesson],
+            DutyKind.Crucible => [EntryMode.Crucible],
+            _ => ForGroups,
+        };
+        if (!options.Contains(this.mode))
+            this.mode = options[0];
+        foreach (var option in options.Length > 1 ? options : [])
+        {
+            if (option != options[0])
                 ImGui.SameLine();
             if (ImGui.RadioButton(RunPage.ModeName(option), this.mode == option))
                 this.mode = option;
             ui.Tooltip(option switch
             {
                 EntryMode.Support => "With the game's NPCs. Nobody else is affected, so it is the best way to start.",
+                EntryMode.Trust => "With the Scions, who gain levels on the way. Who comes along is up to you, under Settings.",
+                EntryMode.Squadron => "With your Grand Company squadron.",
                 EntryMode.Matched => "With other players, through the Duty Finder.",
                 _ => "At your full level, alone or with your own party.",
             });
@@ -68,7 +98,37 @@ internal sealed class DutiesPage(App app, Widgets ui)
         ui.Toggle("Only what works now", this.onlyPossible, x => this.onlyPossible = x);
         this.DrawTable("duties", app.Catalog.Duties
             .Where(x => x.Kind == this.kind && x.Name.Contains(this.search.Trim(), StringComparison.CurrentCultureIgnoreCase))
-            .Select(x => (PlanEntry.Duty(x.Id, this.mode), x.Name, x.RequiredLevel, app.Paths.Find(x.TerritoryId) is not null)));
+            .Select(x => (PlanEntry.Duty(x.Id, this.mode), x.Name, x.RequiredLevel, app.Paths.Find(x.TerritoryId, Player.JobId) is not null)));
+    }
+
+    private void DrawLeveling()
+    {
+        Widgets.Wrapped("Always plays the best duty for your level that has a path, until you reach the level you want.", Theme.Muted);
+        foreach (var option in (EntryMode[])[EntryMode.Support, EntryMode.Trust])
+        {
+            if (option == EntryMode.Trust)
+                ImGui.SameLine();
+            if (ImGui.RadioButton(RunPage.ModeName(option), this.levelWith == option))
+                this.levelWith = option;
+        }
+
+        ui.Tooltip("Trust begins at level 71. Until then Duty Support is used.");
+        ui.Number("is the level to reach", this.untilLevel, Leveling.FirstLevel + 1, 100, x => this.untilLevel = x);
+        var entry = PlanEntry.Leveling(this.levelWith, this.untilLevel);
+        var problem = this.FindProblem(entry);
+        using (ImRaii.Disabled(app.Session.IsRunning))
+        {
+            if (ui.Button("level", FontAwesomeIcon.Plus, "Put it on the list", Theme.Accent, filled: true))
+            {
+                app.Config.Plan.Add(entry);
+                app.ConfigChanged();
+                Svc.Notifications.AddNotification(new Dalamud.Interface.ImGuiNotification.Notification { Title = "Tireless Duty", Content = $"{app.Catalog.Name(entry)} is on the list." });
+            }
+        }
+
+        if (problem is not null)
+            Widgets.Wrapped(problem, Theme.Warning);
+        Widgets.Wrapped("To level several jobs one after the other, add one of these for each and give it a gearset on the Run page.", Theme.Muted);
     }
 
     private void DrawTable(string id, IEnumerable<(PlanEntry Entry, string Name, int Level, bool HasPath)> rows)
@@ -127,6 +187,8 @@ internal sealed class DutiesPage(App app, Widgets ui)
             return Catalog.HasBonus((byte)entry.Id) ? ("bonus available", Theme.Good) : ("bonus earned", Theme.Muted);
         if (app.Catalog.Duty(entry.Id) is not { } duty)
             return ("", Theme.Muted);
+        if (duty.Kind == DutyKind.Crucible)
+            return ("plays the board", Theme.Good);
         return DriveRules.Choose(new DriveFacts(duty.Kind, Player.Role, entry.Mode, hasPath, duty.PartySize > 1, app.Config.LeadAsTank)) switch
         {
             DriveMode.Path => ("leads along a path", Theme.Good),

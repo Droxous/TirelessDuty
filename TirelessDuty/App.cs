@@ -53,6 +53,9 @@ internal sealed class App : IDisposable
     /// <summary>A path that the player records by hand.</summary>
     public PathRecorder? Recorder { get; private set; }
 
+    /// <summary>The path that is being changed, and its file.</summary>
+    public (StoredPath Stored, PathEdit Edit)? Editing { get; set; }
+
     public bool AnswersForAutoDuty => this.endpoints.AnswersForAutoDuty;
 
     public float Scale => ImGuiHelpers.GlobalScale;
@@ -86,9 +89,9 @@ internal sealed class App : IDisposable
             Svc.Chat.PrintError(problem, "Tireless Duty");
     }
 
-    public void StartHere()
+    public void StartHere(int? step = null)
     {
-        if (this.Session.StartHere() is { } problem)
+        if (this.Session.StartHere(step) is { } problem)
             Svc.Chat.PrintError(problem, "Tireless Duty");
     }
 

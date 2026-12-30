@@ -10,7 +10,9 @@ internal enum Page
 {
     Run,
     Duties,
+    Chores,
     Paths,
+    History,
     Settings,
 }
 
@@ -21,7 +23,9 @@ internal sealed class MainWindow : Window
     private readonly Widgets ui;
     private readonly RunPage run;
     private readonly DutiesPage duties;
+    private readonly ChoresPage chores;
     private readonly PathsPage paths;
+    private readonly HistoryPage history;
     private readonly SettingsPage settings;
     private Page page;
     private IDisposable? theme;
@@ -33,7 +37,9 @@ internal sealed class MainWindow : Window
         this.ui = new Widgets(app);
         this.run = new RunPage(app, this.ui, () => this.page = Page.Duties);
         this.duties = new DutiesPage(app, this.ui);
+        this.chores = new ChoresPage(app, this.ui);
         this.paths = new PathsPage(app, this.ui);
+        this.history = new HistoryPage(app, this.ui);
         this.settings = new SettingsPage(app, this.ui);
         this.Size = new Vector2(900, 620);
         this.SizeCondition = ImGuiCond.FirstUseEver;
@@ -65,9 +71,9 @@ internal sealed class MainWindow : Window
         if (!content)
             return;
 
-        if (this.page is Page.Run or Page.Duties && !Svc.ClientState.IsLoggedIn)
+        if (this.page is Page.Run or Page.Duties or Page.Chores && !Svc.ClientState.IsLoggedIn)
         {
-            this.ui.Empty(FontAwesomeIcon.Moon, "No character logged in", "Your duties show up here once you are in the game.");
+            this.ui.Empty(FontAwesomeIcon.Moon, "No character logged in", "This shows up once you are in the game.");
             return;
         }
 
@@ -79,8 +85,14 @@ internal sealed class MainWindow : Window
             case Page.Duties:
                 this.duties.Draw();
                 break;
+            case Page.Chores:
+                this.chores.Draw();
+                break;
             case Page.Paths:
                 this.paths.Draw();
+                break;
+            case Page.History:
+                this.history.Draw();
                 break;
             case Page.Settings:
                 this.settings.Draw();
@@ -98,7 +110,9 @@ internal sealed class MainWindow : Window
     {
         this.DrawNavigation(Page.Run, FontAwesomeIcon.Play, "Run");
         this.DrawNavigation(Page.Duties, FontAwesomeIcon.Dungeon, "Duties");
+        this.DrawNavigation(Page.Chores, FontAwesomeIcon.Broom, "Chores");
         this.DrawNavigation(Page.Paths, FontAwesomeIcon.Route, "Paths");
+        this.DrawNavigation(Page.History, FontAwesomeIcon.History, "History");
         this.DrawNavigation(Page.Settings, FontAwesomeIcon.Cog, "Settings");
     }
 

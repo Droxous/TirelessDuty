@@ -1,11 +1,37 @@
 using System.Numerics;
 using Dalamud.Bindings.ImGui;
+using Dalamud.Interface;
 using Dalamud.Interface.Utility.Raii;
+using TirelessDuty.Core;
+using TirelessDuty.Crucible;
+using TirelessDuty.Plugins;
 
 namespace TirelessDuty.UI;
 
 internal sealed class SettingsPage(App app, Widgets ui)
 {
+    private const float ComboWidth = 260;
+
+    private static readonly (string Name, string What)[] Partners =
+    [
+        ("TirelessNavigation", "Walks. Nothing works without it."),
+        ("BossMod", "Dodges in fights. BossMod or BossModReborn."),
+        ("WrathCombo", "Fights. Wrath Combo or Rotation Solver."),
+        ("RotationSolver", "Fights. Wrath Combo or Rotation Solver."),
+        (AutoRetainer.Name, "Sends out retainers and submersibles, also of other characters."),
+        (Lifestream.Name, "Changes the character."),
+        (Gearsetter.Name, "Knows better gear."),
+        (Stylist.Name, "Knows better gear, for all gearsets."),
+        (GlamourLog.Name, "Stores glamour, and knows what is missing."),
+        (Knightshopper.Name, "Spends currencies."),
+        ("JunkAway", "Tidies up the bags."),
+    ];
+
+    private readonly CruciblePanel crucible = new(app, ui);
+    private string profileName = "";
+    private string? profileProblem;
+    private string? deleting;
+
     private Configuration Config => app.Config;
 
     public void Draw()
@@ -15,6 +41,11 @@ internal sealed class SettingsPage(App app, Widgets ui)
             return;
         this.DrawTab("Queue", this.DrawQueue);
         this.DrawTab("In a duty", this.DrawDuty);
+        this.DrawTab("Fighting", this.DrawFighting);
+        this.DrawTab("Companions", this.DrawCompanions);
+        this.DrawTab("Crucible", this.crucible.Draw);
+        this.DrawTab("Profiles", this.DrawProfiles);
+        this.DrawTab("Display", this.DrawDisplay);
         this.DrawTab("Other plugins", this.DrawPlugins);
     }
 
@@ -40,6 +71,59 @@ internal sealed class SettingsPage(App app, Widgets ui)
         app.ConfigChanged();
     }, value == 0 && min == 0 ? "off" : "", help);
 
+    private void Choose<T>(string id, T value, Func<T, string> name, Action<T> set)
+        where T : struct, Enum => ui.EnumCombo(id, value, name, x =>
+    {
+        set(x);
+        app.ConfigChanged();
+    }, ComboWidth * app.Scale);
+
+    private void Range(string label, float value, Action<float> set)
+    {
+        ImGui.SetNextItemWidth(130 * app.Scale);
+        if (!ImGui.InputFloat(label, ref value, 0.1f, 1, "%.1f"))
+            return;
+        set(Math.Clamp(value, 1, 25));
+        app.ConfigChanged();
+    }
+
+    private void DrawJobs()
+    {
+        var chosen = this.Config.WallToWallJobs;
+        ImGui.SetNextItemWidth(ComboWidth * app.Scale);
+        using var combo = ImRaii.Combo("##jobs", chosen.Count == 0 ? "With any job" : string.Join(", ", chosen.Select(HistoryPage.JobName)), ImGuiComboFlags.HeightLarge);
+        if (!combo)
+            return;
+        if (ImGui.Selectable("With any job", chosen.Count == 0, ImGuiSelectableFlags.DontClosePopups))
+        {
+            chosen.Clear();
+            app.ConfigChanged();
+        }
+
+        foreach (var job in JobGroups.Jobs)
+        {
+            var on = chosen.Contains(job);
+            if (!ImGui.Checkbox(HistoryPage.JobName(job), ref on))
+                continue;
+            if (on)
+                chosen.Add(job);
+            else
+                chosen.Remove(job);
+            app.ConfigChanged();
+        }
+    }
+
+    private static string NameOf(Targeting targeting) => targeting switch
+    {
+        Targeting.HighestMax => "The most health when full",
+        Targeting.LowestMax => "The least health when full",
+        Targeting.HighestCurrent => "The most health now",
+        Targeting.LowestCurrent => "The least health now",
+        Targeting.Nearest => "The nearest",
+        Targeting.Furthest => "The farthest",
+        _ => "Whom I target",
+    };
+
     private void DrawQueue()
     {
         ui.SectionTitle("With real players");
@@ -58,8 +142,18 @@ internal sealed class SettingsPage(App app, Widgets ui)
     {
         ui.SectionTitle("In a duty");
         this.Toggle("Open coffers", this.Config.Loot, x => this.Config.Loot = x);
+        if (this.Config.Loot)
+        {
+            this.Toggle("Only those of bosses", this.Config.OnlyBossLoot, x => this.Config.OnlyBossLoot = x);
+            if (!this.Config.OnlyBossLoot)
+                this.Number("yalms to go for a coffer beside the path", this.Config.LootWithin, 0, 60, x => this.Config.LootWithin = x);
+        }
+
         this.Toggle("Leave when it is done", this.Config.Leave, x => this.Config.Leave = x, "Off: Tireless Duty stops after the first duty and leaves you inside.");
         this.Toggle("Pull wall to wall with NPCs", this.Config.WallToWall, x => this.Config.WallToWall = x, "Uses the steps of a path that are made for it. Never with real players.");
+        if (this.Config.WallToWall)
+            this.DrawJobs();
+        this.Toggle("Pull wall to wall in an unrestricted party", this.Config.UnrestrictedWallToWall, x => this.Config.UnrestrictedWallToWall = x);
         this.Number("defeats before giving up without real players", this.Config.MostDeaths, 0, 50, x => this.Config.MostDeaths = x);
 
         ui.SectionTitle("Paths");
@@ -70,19 +164,138 @@ internal sealed class SettingsPage(App app, Widgets ui)
             app.Paths.Reload();
         }, "They are only read, never changed.");
 
-        ui.SectionTitle("Fighting");
-        ui.EnumCombo("##rotation", this.Config.Rotation, x => x switch
+        ui.SectionTitle("When there is no way on");
+        this.Number("seconds without getting anywhere", this.Config.StuckAfter, 0, 120, x => this.Config.StuckAfter = x, "Then another way is looked for.");
+        this.Number("steps to go back", this.Config.StuckReturn, 0, 20, x => this.Config.StuckReturn = x,
+            "If that doesn't help either, Tireless Navigation makes a new map of the place. After that Tireless Duty gives up.");
+    }
+
+    private void DrawFighting()
+    {
+        ui.SectionTitle("Who fights");
+        this.Choose("##rotation", this.Config.Rotation, x => x switch
         {
             RotationChoice.Automatic => "What is installed",
             RotationChoice.WrathCombo => "Wrath Combo",
             RotationChoice.RotationSolver => "Rotation Solver",
             _ => "I fight myself",
-        }, x =>
+        }, x => this.Config.Rotation = x);
+
+        ui.SectionTitle("Whom to attack first");
+        this.Choose("As a tank", this.Config.TankTargets, NameOf, x => this.Config.TankTargets = x);
+        this.Choose("As anyone else", this.Config.OtherTargets, NameOf, x => this.Config.OtherTargets = x);
+
+        ui.SectionTitle("Where to stand", "BossMod or BossModReborn dodges, when it is installed.");
+        this.Range("yalms from the target in melee", this.Config.MeleeRange, x => this.Config.MeleeRange = x);
+        this.Range("yalms from the target from afar", this.Config.FarRange, x => this.Config.FarRange = x);
+        this.Toggle("Stay behind the target with melee jobs", this.Config.KeepBehind, x => this.Config.KeepBehind = x);
+    }
+
+    private void DrawCompanions()
+    {
+        ui.SectionTitle("Trust");
+        this.Choose("##trust", this.Config.Trust, x => x switch
         {
-            this.Config.Rotation = x;
-            app.ConfigChanged();
-        }, 240 * app.Scale);
-        Widgets.Wrapped("BossMod or BossModReborn dodges, when it is installed.", Theme.Muted);
+            TrustChoice.Own => "My own party",
+            TrustChoice.LevelThem => "Level the Scions, the lowest first",
+            TrustChoice.LevelMe => "The highest, so that the best duty is open",
+            _ => "The party the game proposes",
+        }, x => this.Config.Trust = x);
+        if (this.Config.Trust == TrustChoice.Own)
+        {
+            Widgets.Wrapped("Pick three or more. When someone doesn't fit into a party, the next one is taken, and then whoever is left.", Theme.Muted);
+            foreach (var name in this.Config.KnownScions)
+            {
+                var on = this.Config.TrustMembers.Contains(name);
+                if (!ImGui.Checkbox(name, ref on))
+                    continue;
+                if (on)
+                    this.Config.TrustMembers.Add(name);
+                else
+                    this.Config.TrustMembers.Remove(name);
+                app.ConfigChanged();
+            }
+
+            if (ui.Button("scions", FontAwesomeIcon.Sync, this.Config.KnownScions.Count == 0 ? "Read who there is" : "Read again", enabled: !app.Session.IsRunning) &&
+                app.Session.ReadScions() is { } problem)
+                Svc.Chat.PrintError(problem, "Tireless Duty");
+            ui.Tooltip("Opens the game's Trust window for a moment.");
+        }
+
+        ui.SectionTitle("Squadron");
+        this.Toggle("Take the lowest members along", this.Config.LevelSquadron, x => this.Config.LevelSquadron = x, "Off: whoever is picked in the squadron's window.");
+    }
+
+    private void DrawProfiles()
+    {
+        ui.SectionTitle("Profiles", "A profile has the list, the chores and all settings, apart from those under Display. What you change belongs to the profile in use.");
+        foreach (var name in app.Profiles.Names)
+        {
+            using var id = ImRaii.PushId(name);
+            var isUsed = name == this.Config.Profile;
+            if (ImGui.RadioButton(name, isUsed) && !isUsed)
+                this.profileProblem = app.UseProfile(name);
+            if (name == Profiles.Default || isUsed)
+                continue;
+            ImGui.SameLine();
+            var sure = this.deleting == name;
+            if (!ui.IconButton("delete", sure ? FontAwesomeIcon.Check : FontAwesomeIcon.Trash, sure ? "Click again to delete it" : "Delete", sure ? Theme.Danger : null))
+                continue;
+            if (sure)
+                app.Profiles.Delete(name);
+            this.deleting = sure ? null : name;
+            break;
+        }
+
+        if (Svc.PlayerState.ContentId is > 0 and var character)
+        {
+            var isOwn = this.Config.ProfileOf.GetValueOrDefault(character) == this.Config.Profile;
+            this.Toggle($"Always use {this.Config.Profile} for {Svc.PlayerState.CharacterName}", isOwn, x =>
+            {
+                if (x)
+                    this.Config.ProfileOf[character] = this.Config.Profile;
+                else
+                    this.Config.ProfileOf.Remove(character);
+            });
+        }
+
+        ImGui.Dummy(ui.S(0, 4));
+        ImGui.SetNextItemWidth(200 * app.Scale);
+        ImGui.InputTextWithHint("##name", "Name of a new profile", ref this.profileName, 40);
+        var hasName = this.profileName.Trim().Length > 0 && !app.Session.IsRunning;
+        ImGui.SameLine();
+        if (ui.Button("copy", FontAwesomeIcon.Copy, "Copy the one in use", enabled: hasName))
+            this.Created(app.Profiles.Create(this.profileName));
+        ImGui.SameLine();
+        if (ui.Button("import", FontAwesomeIcon.FileImport, "From the clipboard", enabled: hasName))
+            this.Created(app.Profiles.Import(this.profileName, ImGui.GetClipboardText()));
+        ui.Tooltip("Commands of other plugins and what happens at the end aren't taken over.");
+        if (this.profileProblem is not null)
+            Widgets.Wrapped(this.profileProblem, Theme.Warning);
+        if (ui.Button("export", FontAwesomeIcon.FileExport, "Copy this profile to the clipboard"))
+            ImGui.SetClipboardText(app.Profiles.Export());
+    }
+
+    private void Created(string? problem)
+    {
+        this.profileProblem = problem;
+        if (problem is null)
+            this.profileName = "";
+    }
+
+    private void DrawDisplay()
+    {
+        ui.SectionTitle("Small window");
+        this.Toggle("Show it", this.Config.ShowOverlay, x => this.Config.ShowOverlay = x);
+        this.Toggle("Only while something is running", this.Config.OverlayOnlyWhenRunning, x => this.Config.OverlayOnlyWhenRunning = x);
+        this.Toggle("With buttons for the chores", this.Config.OverlayChores, x => this.Config.OverlayChores = x);
+        this.Toggle("Lock its place", this.Config.OverlayLocked, x => this.Config.OverlayLocked = x);
+        this.Toggle("Without a background", this.Config.OverlayPlain, x => this.Config.OverlayPlain = x);
+
+        ui.SectionTitle("World");
+        this.Number("steps of the path are drawn", this.Config.DrawSteps, 0, 50, x => this.Config.DrawSteps = x);
+        this.Toggle("Don't draw the world while something is running", this.Config.HideWorld, x => this.Config.HideWorld = x,
+            "Saves power. The windows stay, and the world is back as soon as you stop or pause.");
     }
 
     private void DrawPlugins()
@@ -96,5 +309,21 @@ internal sealed class SettingsPage(App app, Widgets ui)
         ui.SectionTitle("Real players");
         this.Toggle("Other plugins may queue with real players", this.Config.OthersMayMatch, x => this.Config.OthersMayMatch = x,
             "Off: only you can start a duty with other players.");
+
+        ui.SectionTitle("What works together", "Tireless Navigation is needed. The others are only for what they are good at.");
+        foreach (var (name, what) in Partners)
+        {
+            var isThere = Ipc.IsLoaded(name) || name switch
+            {
+                "TirelessNavigation" => app.Navigation.FindProblem() is null,
+                "BossMod" => app.BossMod.IsAvailable,
+                _ => false,
+            };
+            Widgets.Text(isThere ? "installed" : "missing", isThere ? Theme.Good : Theme.Faint);
+            ImGui.SameLine(90 * app.Scale);
+            Widgets.Text(name, Theme.Text);
+            ImGui.SameLine(240 * app.Scale);
+            Widgets.Wrapped(what, Theme.Muted);
+        }
     }
 }
