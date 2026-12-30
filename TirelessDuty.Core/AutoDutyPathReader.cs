@@ -98,7 +98,7 @@ public static partial class AutoDutyPathReader
         switch (name.ToLowerInvariant())
         {
             case "moveto":
-                return Step(StepKind.Move);
+                return first.Equals("false", StringComparison.OrdinalIgnoreCase) ? Step(StepKind.Move, PathStep.Straight) : Step(StepKind.Move);
             case "wait":
                 return int.TryParse(first, out _) ? Step(StepKind.Wait, first) : Unsupported();
             case "stopforcombat":

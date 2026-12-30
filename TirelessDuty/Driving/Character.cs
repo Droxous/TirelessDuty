@@ -13,7 +13,14 @@ namespace TirelessDuty.Driving;
 /// <summary>What the character does in a duty.</summary>
 internal sealed partial class Character(Navigation navigation, BossMod bossMod, Rotation rotation, World world) : IPathActions
 {
+    private const string MoveMode = "MoveMode";
+    private static readonly TimeSpan FaceCounts = TimeSpan.FromSeconds(5);
+
     private bool walksForward;
+
+    /// <summary>The way of moving that the player chose, while another one is on.</summary>
+    private uint? moveMode;
+    private DateTime facedAt;
     private const uint AutoAttack = 1;
     private const uint JumpAction = 2;
     private const float Reach = 3;
@@ -202,6 +209,23 @@ internal sealed partial class Character(Navigation navigation, BossMod bossMod, 
         if (on == this.walksForward)
             return;
         this.walksForward = on;
+        if (on)
+        {
+            // It goes where the camera looks, and with legacy movement anywhere else.
+            if (DateTime.UtcNow - this.facedAt > FaceCounts)
+                Look(Svc.Objects.LocalPlayer?.Rotation ?? 0);
+            if (Svc.GameConfig.UiControl.TryGetUInt(MoveMode, out var mode) && mode != 0)
+            {
+                this.moveMode = mode;
+                Svc.GameConfig.UiControl.Set(MoveMode, 0);
+            }
+        }
+        else if (this.moveMode is { } before)
+        {
+            this.moveMode = null;
+            Svc.GameConfig.UiControl.Set(MoveMode, before);
+        }
+
         Run(on);
     }
 
@@ -226,6 +250,8 @@ internal sealed partial class Character(Navigation navigation, BossMod bossMod, 
         if (PathCommands.IsAllowed(command) && !Svc.Commands.ProcessCommand(command) && IsGameCommand(command))
             GameChat.Send(command);
     }
+
+    public void AdvanceTalk() => GameUi.AdvanceDialogue();
 
     public bool AnswerYesNo(bool yes) => GameUi.Answer(yes);
 
