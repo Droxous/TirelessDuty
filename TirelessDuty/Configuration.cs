@@ -136,6 +136,8 @@ public sealed class Configuration : IPluginConfiguration
 
     public CrucibleSettings Crucible { get; set; } = new();
 
+    public PartySettings Parties { get; set; } = new();
+
     public int AcceptDelay { get; set; } = 3;
 
     /// <summary>In minutes. Zero waits as long as it takes.</summary>
