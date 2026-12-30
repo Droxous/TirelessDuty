@@ -1,0 +1,70 @@
+namespace TirelessDuty.Core;
+
+/// <summary>What the character can do outside of duties. Stored by name, so the order doesn't matter.</summary>
+public enum ChoreKind
+{
+    Eat,
+    Coffers,
+    Gear,
+    Repair,
+    Materia,
+    Desynth,
+    UseCards,
+    SellCards,
+    Armoire,
+    Dresser,
+    Deliver,
+    Shop,
+    Retainers,
+    OtherCharacters,
+    Discard,
+    Commands,
+    Wait,
+    Home,
+}
+
+[Flags]
+public enum ChoreTime
+{
+    Never = 0,
+
+    /// <summary>Once, before the first duty.</summary>
+    Before = 1,
+
+    /// <summary>After a duty, when another one follows.</summary>
+    Between = 2,
+
+    /// <summary>Once, when nothing follows anymore.</summary>
+    After = 4,
+}
+
+public sealed class ChoreSetting
+{
+    public ChoreKind Kind { get; set; }
+
+    public ChoreTime Times { get; set; }
+
+    /// <summary>Between duties only once every this many of them.</summary>
+    public int Every { get; set; } = 1;
+}
+
+/// <summary>The player's list, which also is the order.</summary>
+public static class ChoreList
+{
+    private static readonly ChoreKind[] FromTheStart = [ChoreKind.Repair, ChoreKind.Commands];
+
+    /// <summary>Adds what a new version brought along, and drops what is there twice.</summary>
+    public static void Complete(List<ChoreSetting> list)
+    {
+        var known = new HashSet<ChoreKind>();
+        list.RemoveAll(x => !Enum.IsDefined(x.Kind) || !known.Add(x.Kind));
+        foreach (var kind in Enum.GetValues<ChoreKind>().Where(x => !known.Contains(x)))
+            list.Add(new ChoreSetting { Kind = kind, Times = FromTheStart.Contains(kind) ? ChoreTime.Before | ChoreTime.Between : ChoreTime.Never });
+    }
+
+    /// <param name="runs">How many duties are over.</param>
+    public static IReadOnlyList<ChoreKind> Due(IEnumerable<ChoreSetting> list, ChoreTime time, int runs) =>
+    [
+        .. list.Where(x => (x.Times & time) != 0 && (time != ChoreTime.Between || runs % Math.Max(x.Every, 1) == 0)).Select(x => x.Kind),
+    ];
+}

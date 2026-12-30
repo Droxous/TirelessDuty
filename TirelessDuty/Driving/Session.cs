@@ -2,6 +2,7 @@ using System.Numerics;
 using Dalamud.Game.ClientState.Objects.Enums;
 using Dalamud.Game.DutyState;
 using FFXIVClientStructs.FFXIV.Client.Game.Event;
+using TirelessDuty.Chores;
 using TirelessDuty.Core;
 using TirelessDuty.Game;
 using TirelessDuty.Plugins;
@@ -12,18 +13,22 @@ internal enum Stage
 {
     Idle,
     Preparing,
-    Repairing,
+
+    /// <summary>Something short that the next duty needs first, such as another gearset.</summary>
+    Errand,
     Queueing,
     InDuty,
     Finishing,
     Leaving,
-    Between,
+
+    /// <summary>Repairs, retainers and the like.</summary>
+    Chores,
 }
 
 /// <summary>How a session was asked for.</summary>
 internal sealed record SessionOptions
 {
-    /// <summary>Without repairs and without the commands between two runs, for other plugins that do that themselves.</summary>
+    /// <summary>Without any chores, for other plugins that do that themselves.</summary>
     public bool Bare { get; init; }
 
     public bool Loot { get; init; } = true;
@@ -42,8 +47,6 @@ internal sealed class Session : IDisposable
 
     private static readonly TimeSpan StartLimit = TimeSpan.FromSeconds(90);
     private static readonly TimeSpan LeaveLimit = TimeSpan.FromMinutes(2);
-    private static readonly TimeSpan CommandLimit = TimeSpan.FromMinutes(10);
-    private static readonly TimeSpan Calm = TimeSpan.FromSeconds(4);
 
     private readonly Configuration config;
     private readonly Catalog catalog;
@@ -54,13 +57,23 @@ internal sealed class Session : IDisposable
     private readonly DutyFinder finder = new();
     private readonly World world;
     private readonly Character character;
+    private readonly Errands errands;
+    private readonly Entrances entrances;
 
     private SessionOptions options = new();
     private RunPlan? plan;
     private PlanEntry? entry;
     private QueueMachine? queue;
     private bool submitted;
-    private Repair? repair;
+
+    /// <summary>The way into a duty that isn't in the Duty Finder.</summary>
+    private Routine? entering;
+
+    /// <summary>The errand or the chore of the moment.</summary>
+    private Routine? work;
+    private Chore? chore;
+    private Queue<Chore> chores = [];
+    private Action? afterwards;
     private IDriver? driver;
     private EntryMode mode;
     private bool completed;
@@ -69,9 +82,7 @@ internal sealed class Session : IDisposable
     private DateTime deadSince;
     private DateTime? closedSince;
     private DateTime stageSince;
-    private DateTime readySince;
     private DateTime nextLeave;
-    private Queue<string> commands = [];
     private string? lastProblem;
     private PathRecorder? learning;
 
@@ -85,6 +96,9 @@ internal sealed class Session : IDisposable
         this.rotation = rotation;
         this.world = new World(bossMod);
         this.character = new Character(navigation, bossMod, rotation);
+        this.errands = new Errands(navigation, this.character);
+        this.entrances = new Entrances(config, catalog, this.errands);
+        this.ChoreBook = new ChoreBook(config, this.errands, navigation);
         Svc.DutyState.DutyCompleted += this.OnCompleted;
         Svc.DutyState.DutyRecommenced += this.OnRecommenced;
     }
@@ -104,6 +118,8 @@ internal sealed class Session : IDisposable
     public DriveMode? Drive { get; private set; }
 
     public World World => this.world;
+
+    public ChoreBook ChoreBook { get; }
 
     /// <summary>What happened, the latest last.</summary>
     public List<(DateTime Time, string Text)> Log { get; } = [];
@@ -137,7 +153,28 @@ internal sealed class Session : IDisposable
             return problem;
 
         this.Begin([.. entries], rules, how ?? new SessionOptions { Loot = this.config.Loot, Leave = this.config.Leave });
-        this.Go(Stage.Preparing);
+        this.DoChores(ChoreTime.Before, () => this.Go(Stage.Preparing));
+        return null;
+    }
+
+    /// <summary>Does a single chore right now. Returns why it can't, or null.</summary>
+    public string? Do(ChoreKind kind)
+    {
+        if (this.IsRunning)
+            return "Something is running already.";
+        if (Player.InDuty || !Player.IsLoggedIn)
+            return "That isn't possible here.";
+        if (this.ChoreBook[kind] is not { } wanted)
+            return "Tireless Duty can't do that yet.";
+        if (wanted.FindProblem() is { } problem)
+            return problem;
+        if (!wanted.IsNeeded())
+            return $"{wanted.Title}: there is nothing to do.";
+
+        this.Begin([], new StopRules(), new SessionOptions());
+        this.chores = new Queue<Chore>([wanted]);
+        this.afterwards = () => this.Stop(this.lastProblem ?? $"{wanted.Title}: done.");
+        this.Go(Stage.Chores);
         return null;
     }
 
@@ -189,9 +226,8 @@ internal sealed class Session : IDisposable
             case Stage.Preparing:
                 this.Prepare();
                 break;
-            case Stage.Repairing:
-                if (this.repair!.Update())
-                    this.Go(Stage.Preparing);
+            case Stage.Errand:
+                this.RunErrand();
                 break;
             case Stage.Queueing:
                 this.Queue();
@@ -205,8 +241,8 @@ internal sealed class Session : IDisposable
             case Stage.Leaving:
                 this.Leave();
                 break;
-            case Stage.Between:
-                this.TidyUp();
+            case Stage.Chores:
+                this.RunChores();
                 break;
         }
     }
@@ -228,7 +264,6 @@ internal sealed class Session : IDisposable
         this.options = how;
         this.plan = new RunPlan(entries, rules, DateTime.UtcNow);
         this.lastProblem = null;
-        this.repair = null;
         this.Log.Clear();
         this.Write("Started");
     }
@@ -241,29 +276,16 @@ internal sealed class Session : IDisposable
             return;
         }
 
-        if (!this.options.Bare && this.config.RepairGear && this.repair is null && Repair.IsNeeded(this.config.RepairBelow))
+        if (Player.WorstGear() == 0)
         {
-            this.repair = new Repair(this.config.RepairBelow);
-            this.Status = "Repairing your gear";
-            this.Go(Stage.Repairing);
+            this.Stop("Stopped, because some of your gear is broken. See a mender, or switch on repairs under Chores.");
             return;
         }
 
-        if (this.repair is not null && Repair.IsNeeded(this.config.RepairBelow))
-        {
-            if (Player.WorstGear() == 0)
-            {
-                this.Stop("Stopped, because some of your gear is broken and can't be repaired here. Carry Dark Matter or see a mender.");
-                return;
-            }
-
-            this.Write("Your gear couldn't be repaired. Carry Dark Matter or see a mender soon.");
-        }
-
-        var choice = this.plan!.Next(new PlanFacts(DateTime.UtcNow, Player.Level, this.options.Bare ? int.MaxValue : Player.FreeSlots, Catalog.HasBonus));
+        var choice = this.plan!.Next(this.Facts());
         if (choice.Entry is not { } next)
         {
-            this.Stop(this.lastProblem is null ? choice.Reason : $"{choice.Reason} {this.lastProblem}");
+            this.EndPlan(this.lastProblem is null ? choice.Reason : $"{choice.Reason} {this.lastProblem}");
             return;
         }
 
@@ -274,13 +296,25 @@ internal sealed class Session : IDisposable
             return;
         }
 
+        if (next.Gearset > 0 && !Gearsets.IsWorn(next.Gearset))
+        {
+            this.StartErrand(ChangeGearset(next.Gearset), $"Changing to gearset {next.Gearset}", next);
+            return;
+        }
+
+        if (next.IsLeveling)
+        {
+            if (this.ResolveLeveling(next) is not { } best)
+                return;
+            next = best;
+        }
+
         this.entry = next;
-        this.repair = null;
         this.submitted = false;
         this.queue = new QueueMachine(new QueueOptions
         {
             // With NPCs nobody else is asked.
-            AutoAccept = this.config.AutoAccept || next.Mode == EntryMode.Support,
+            AutoAccept = this.config.AutoAccept || next.Mode is not (EntryMode.Matched or EntryMode.Unrestricted),
             AcceptDelay = TimeSpan.FromSeconds(next.Mode == EntryMode.Matched ? this.config.AcceptDelay : 1),
             LongestWait = TimeSpan.FromMinutes(next.Mode == EntryMode.Matched ? this.config.LongestWait : 0),
         });
@@ -288,8 +322,128 @@ internal sealed class Session : IDisposable
         this.Go(Stage.Queueing);
     }
 
+    /// <summary>The duty for the level the character has now. Null when there is none, or when something has to happen first.</summary>
+    private PlanEntry? ResolveLeveling(PlanEntry leveling)
+    {
+        if (leveling.UntilLevel > 0 && Player.Level >= leveling.UntilLevel)
+        {
+            this.plan!.Complete();
+            return null;
+        }
+
+        var level = Player.Level;
+        if (leveling.Mode == EntryMode.Trust)
+        {
+            if (this.entrances.Scions.Count == 0)
+            {
+                this.StartErrand(this.entrances.ReadScions(), "Looking at the levels of the Scions", leveling);
+                return null;
+            }
+
+            // With the party the game proposes the highest ones come along.
+            level = CompanionRules.LevelOf(this.entrances.Scions, Player.Role, level, this.config.Trust, this.config.TrustMembers);
+        }
+
+        var best = Leveling.Choose(this.catalog.Duties, leveling.Mode, level, Player.Facts(true).ItemLevel,
+            x => this.catalog.IsUnlocked(x) && this.paths.Find(x.TerritoryId) is not null);
+        if (best is null)
+        {
+            this.Skip(leveling, "No duty for this level is unlocked and has a path.");
+            return null;
+        }
+
+        return PlanEntry.Duty(best.Id, leveling.Mode);
+    }
+
+    private static IEnumerable<Step> ChangeGearset(int number)
+    {
+        for (var i = 0; i < 5 && !Gearsets.IsWorn(number); i++)
+        {
+            yield return Step.Until(() => Player.IsReady, 30, "You are busy with something else.");
+            Gearsets.Wear(number);
+            yield return Step.Until(() => Gearsets.IsWorn(number), 4);
+        }
+
+        if (!Gearsets.IsWorn(number))
+            throw new RoutineException($"The game didn't let you change to gearset {number}.");
+        yield return Step.Wait(1);
+    }
+
+    private void StartErrand(IEnumerable<Step> steps, string status, PlanEntry reason)
+    {
+        this.work = new Routine(steps);
+        this.Status = status;
+        this.afterwards = () =>
+        {
+            if (this.work?.Problem is { } problem)
+                this.Skip(reason, problem);
+            this.Go(Stage.Preparing);
+        };
+        this.Go(Stage.Errand);
+    }
+
+    private void RunErrand()
+    {
+        if (this.work?.Update(DateTime.UtcNow) != false)
+            this.afterwards!();
+    }
+
+    private void DoChores(ChoreTime time, Action next)
+    {
+        this.chores = this.options.Bare ? [] : this.ChoreBook.Due(time, this.plan!.Completed + this.plan.Failed);
+        this.afterwards = next;
+        this.Go(Stage.Chores);
+    }
+
+    private void RunChores()
+    {
+        if (this.work is { } current)
+        {
+            this.Status = this.chore!.Status;
+            if (!current.Update(DateTime.UtcNow))
+                return;
+            if (current.Problem is { } problem)
+            {
+                this.lastProblem = problem;
+                this.Write($"{this.chore.Title}: {problem}");
+            }
+
+            this.work = null;
+        }
+
+        if (Player.IsLoading || !Player.IsReady)
+        {
+            this.Status = "Waiting until you are free";
+            return;
+        }
+
+        if (!this.chores.TryDequeue(out var next))
+        {
+            this.afterwards!();
+            return;
+        }
+
+        this.chore = next;
+        if (next.FindProblem() is { } reason)
+        {
+            this.Write($"{next.Title}: {reason}");
+            return;
+        }
+
+        if (!next.IsNeeded())
+            return;
+        this.Write(next.Title);
+        this.work = new Routine(next.Run());
+    }
+
+    /// <summary>Everything is done, so what comes last follows.</summary>
+    private void EndPlan(string reason) => this.DoChores(ChoreTime.After, () => this.Stop(reason));
+
     private void Queue()
     {
+        if (this.entering is { IsDone: false } way)
+            way.Update(DateTime.UtcNow);
+
         var command = this.queue!.Update(new QueueSnapshot
         {
             Now = DateTime.UtcNow,
@@ -299,13 +453,18 @@ internal sealed class Session : IDisposable
             CanQueue = Player.IsReady && !Player.InCombat,
             PenaltyMinutes = this.entry!.Mode == EntryMode.Matched ? DutyFinder.PenaltyMinutes : 0,
             PopProblem = DutyFinder.FindPopProblem(this.entry),
+            IsRegistering = this.entering is { IsDone: false },
+            RegisterProblem = this.entering?.Problem,
         });
 
         switch (command)
         {
             case QueueCommand.Submit:
                 this.submitted = true;
-                this.finder.Submit(this.entry);
+                if (Entrances.Has(this.entry.Mode))
+                    this.entering = new Routine(this.entrances.Enter(this.entry, this.catalog.Duty(this.entry.Id)!));
+                else
+                    this.finder.Submit(this.entry);
                 break;
             case QueueCommand.Accept:
                 DutyFinder.Accept();
@@ -321,6 +480,7 @@ internal sealed class Session : IDisposable
         {
             case QueueOutcome.Entered:
                 this.finder.Finish();
+                this.EndEntering();
                 this.Go(Stage.InDuty);
                 break;
             case QueueOutcome.CancelledByPlayer:
@@ -328,6 +488,7 @@ internal sealed class Session : IDisposable
                 break;
             case QueueOutcome.Failed:
                 this.finder.Finish();
+                this.EndEntering();
                 this.Skip(this.entry, this.queue.Problem!);
                 this.Go(Stage.Preparing);
                 break;
@@ -576,10 +737,20 @@ internal sealed class Session : IDisposable
         this.lastProblem = null;
         this.Write($"{this.Duty?.Name ?? "The duty"} is done ({this.plan.Completed} so far)");
         this.EndRun();
-        this.commands = this.options.Bare || this.plan.Completed % Math.Max(this.config.BetweenEvery, 1) != 0
-            ? []
-            : new Queue<string>(this.config.BetweenRuns.Where(x => x.Trim().Length > 1));
-        this.Go(Stage.Between);
+        // What comes last is for the end, so it is known first whether another duty follows.
+        this.DoChores(this.HasMore() ? ChoreTime.Between : ChoreTime.Never, () => this.Go(Stage.Preparing));
+    }
+
+    private bool HasMore() => this.plan!.Next(this.Facts()).Entry is not null;
+
+    private PlanFacts Facts() => new(DateTime.UtcNow, Player.Level, this.options.Bare ? int.MaxValue : Player.FreeSlots, Catalog.HasBonus);
+
+    private void EndEntering()
+    {
+        this.entering?.Dispose();
+        this.entering = null;
+        // The Scions grow with every duty.
+        this.entrances.ForgetScions();
     }
 
     private void Skip(PlanEntry refused, string problem)
@@ -595,37 +766,7 @@ internal sealed class Session : IDisposable
         this.lastProblem = problem;
         this.Write(problem);
         this.EndRun();
-        this.Go(Stage.Preparing);
-    }
-
-    /// <summary>Commands such as "/junkaway desynth". They don't say when they are done, so the character has to be idle for a while.</summary>
-    private void TidyUp()
-    {
-        if (!Player.IsLoading && Player.IsReady && !this.navigation.IsUsedByOthers)
-        {
-            if (this.readySince == default)
-                this.readySince = DateTime.UtcNow;
-        }
-        else
-        {
-            this.readySince = default;
-        }
-
-        var idle = this.readySince != default && DateTime.UtcNow - this.readySince >= Calm;
-        if (!idle && DateTime.UtcNow - this.stageSince < CommandLimit)
-            return;
-
-        if (!this.commands.TryDequeue(out var command))
-        {
-            this.Go(Stage.Preparing);
-            return;
-        }
-
-        this.Status = $"Tidying up with {command}";
-        this.Write(this.Status);
-        if (!Svc.Commands.ProcessCommand(command.Trim()))
-            this.Write($"No plugin knows {command}.");
-        this.Go(Stage.Between);
+        this.DoChores(this.HasMore() ? ChoreTime.Between : ChoreTime.Never, () => this.Go(Stage.Preparing));
     }
 
     private void Observe() => this.learning?.Observe(this.Look());
@@ -683,14 +824,18 @@ internal sealed class Session : IDisposable
         this.finder.Finish();
         this.entry = null;
         this.queue = null;
-        this.commands.Clear();
+        this.EndEntering();
+        this.work?.Dispose();
+        this.work = null;
+        this.chore = null;
+        this.chores.Clear();
+        this.afterwards = null;
     }
 
     private void Go(Stage stage)
     {
         this.Stage = stage;
         this.stageSince = DateTime.UtcNow;
-        this.readySince = default;
         this.nextLeave = default;
     }
 

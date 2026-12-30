@@ -101,7 +101,7 @@ internal sealed unsafe class DutyFinder : IDisposable
     /// <summary>Compares what is ready with what was asked for. Null when it is right or can't be told.</summary>
     public static string? FindPopProblem(PlanEntry entry)
     {
-        if (entry.Mode == EntryMode.Support || Info->QueueState != ContentsFinderQueueState.Ready)
+        if (entry.Mode is not (EntryMode.Matched or EntryMode.Unrestricted) || Info->QueueState != ContentsFinderQueueState.Ready)
             return null;
 
         var popped = Info->PoppedQueueEntry;

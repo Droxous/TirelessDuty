@@ -1,20 +1,11 @@
 using System.Numerics;
 using Dalamud.Bindings.ImGui;
-using Dalamud.Interface;
 using Dalamud.Interface.Utility.Raii;
 
 namespace TirelessDuty.UI;
 
 internal sealed class SettingsPage(App app, Widgets ui)
 {
-    private static readonly (string Command, string Description)[] Suggestions =
-    [
-        ("/junkaway desynth", "JunkAway: desynthesize gear"),
-        ("/junkaway organize", "JunkAway: organize your bags"),
-    ];
-
-    private string newCommand = "";
-
     private Configuration Config => app.Config;
 
     public void Draw()
@@ -24,7 +15,6 @@ internal sealed class SettingsPage(App app, Widgets ui)
             return;
         this.DrawTab("Queue", this.DrawQueue);
         this.DrawTab("In a duty", this.DrawDuty);
-        this.DrawTab("Between runs", this.DrawBetween);
         this.DrawTab("Other plugins", this.DrawPlugins);
     }
 
@@ -95,45 +85,6 @@ internal sealed class SettingsPage(App app, Widgets ui)
         Widgets.Wrapped("BossMod or BossModReborn dodges, when it is installed.", Theme.Muted);
     }
 
-    private void DrawBetween()
-    {
-        ui.SectionTitle("Gear");
-        this.Toggle("Repair your gear with Dark Matter", this.Config.RepairGear, x => this.Config.RepairGear = x);
-        this.Number("percent is when it is repaired", this.Config.RepairBelow, 1, 99, x => this.Config.RepairBelow = x);
-
-        ui.SectionTitle("Commands", "Sent to your other plugins one after the other. The next one follows once your character has been idle for a moment.");
-        for (var i = 0; i < this.Config.BetweenRuns.Count; i++)
-        {
-            using var id = ImRaii.PushId(i);
-            ImGui.AlignTextToFramePadding();
-            ImGui.Text(this.Config.BetweenRuns[i]);
-            ImGui.SameLine();
-            if (!ui.IconButton("remove", FontAwesomeIcon.Times, "Remove"))
-                continue;
-            this.Config.BetweenRuns.RemoveAt(i);
-            app.ConfigChanged();
-            break;
-        }
-
-        foreach (var (command, description) in Suggestions.Where(x => !this.Config.BetweenRuns.Contains(x.Command)))
-        {
-            if (ui.Button(command, FontAwesomeIcon.Plus, description))
-                this.AddCommand(command);
-        }
-
-        Widgets.Wrapped("JunkAway only shows what it would do until you switch off its practice mode.", Theme.Muted);
-        ImGui.SetNextItemWidth(260 * app.Scale);
-        ImGui.InputTextWithHint("##command", "/another command", ref this.newCommand, 200);
-        ImGui.SameLine();
-        if (ui.Button("add", FontAwesomeIcon.Plus, "Add", enabled: this.newCommand.Trim() is ['/', _, ..]))
-        {
-            this.AddCommand(this.newCommand.Trim());
-            this.newCommand = "";
-        }
-
-        this.Number("runs, then the commands are sent", this.Config.BetweenEvery, 1, 100, x => this.Config.BetweenEvery = x);
-    }
-
     private void DrawPlugins()
     {
         ui.SectionTitle("Tireless");
@@ -145,11 +96,5 @@ internal sealed class SettingsPage(App app, Widgets ui)
         ui.SectionTitle("Real players");
         this.Toggle("Other plugins may queue with real players", this.Config.OthersMayMatch, x => this.Config.OthersMayMatch = x,
             "Off: only you can start a duty with other players.");
-    }
-
-    private void AddCommand(string command)
-    {
-        this.Config.BetweenRuns.Add(command);
-        app.ConfigChanged();
     }
 }

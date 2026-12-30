@@ -60,7 +60,7 @@ public sealed class RunPlan(IReadOnlyList<PlanEntry> entries, StopRules rules, D
             for (; this.current < entries.Count; this.current++)
             {
                 var entry = entries[this.current];
-                if (this.left[this.current] > 0 && !this.skipped[this.current] && !(entry is { IsRoulette: true, OnlyForBonus: true } && !facts.HasBonus((byte)entry.Id)))
+                if (this.left[this.current] > 0 && !this.skipped[this.current] && !this.IsDone(entry, facts))
                     return new PlanChoice(entry, "");
             }
 
@@ -72,7 +72,15 @@ public sealed class RunPlan(IReadOnlyList<PlanEntry> entries, StopRules rules, D
         }
 
         return Stop(this.skipped.Contains(true) ? "Nothing on the list is left that works." :
-            this.Completed == 0 ? "Today's bonuses are already earned." : "Everything on the list is done.");
+            this.Completed > 0 ? "Everything on the list is done." :
+            entries.All(x => x.IsRoulette) ? "Today's bonuses are already earned." : "Everything on the list is already reached.");
+    }
+
+    /// <summary>Goes on with the next entry, because this one has nothing left to do.</summary>
+    public void Complete()
+    {
+        if (this.current < this.left.Length)
+            this.left[this.current] = 0;
     }
 
     /// <summary>The game doesn't let the player in, and asking again won't change that.</summary>
@@ -89,7 +97,8 @@ public sealed class RunPlan(IReadOnlyList<PlanEntry> entries, StopRules rules, D
         {
             this.Completed++;
             this.failuresInARow = 0;
-            if (this.current < this.left.Length)
+            // Leveling ends with the level, and not with a number of runs.
+            if (this.current < this.left.Length && entries[this.current] is not { IsLeveling: true, UntilLevel: > 0 })
                 this.left[this.current]--;
         }
         else
@@ -98,6 +107,11 @@ public sealed class RunPlan(IReadOnlyList<PlanEntry> entries, StopRules rules, D
             this.failuresInARow++;
         }
     }
+
+    private bool IsDone(PlanEntry entry, PlanFacts facts) =>
+        entry is { IsRoulette: true, OnlyForBonus: true } && !facts.HasBonus((byte)entry.Id) ||
+        // After a change of the gearset the level is another one, so that is looked at once the character wears it.
+        entry is { IsLeveling: true, UntilLevel: > 0, Gearset: 0 } && facts.Level >= entry.UntilLevel;
 
     private static PlanChoice Stop(string reason) => new(null, reason);
 }

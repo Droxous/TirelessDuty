@@ -1,3 +1,4 @@
+using FFXIVClientStructs.FFXIV.Client.Game;
 using FFXIVClientStructs.FFXIV.Client.Game.UI;
 using Lumina.Excel.Sheets;
 using TirelessDuty.Core;
@@ -9,17 +10,34 @@ internal sealed class Catalog
 {
     private const byte InstanceContentLink = 1;
 
+    /// <summary>The missions of a squadron, in the order of its window. The zero is one that has no dungeon of its own here.</summary>
+    private static readonly uint[] SquadronMissions = [1245, 1039, 1041, 1042, 1330, 1331, 0, 160, 349, 362, 188, 1064, 1066, 430, 510];
+
+    /// <summary>The variant dungeons, in the order of their window.</summary>
+    private static readonly uint[] VariantDungeons = [1069, 1137, 1176, 1315];
+
+    /// <summary>The lessons of the Hall of the Novice, in the order of the Tutorial sheet.</summary>
+    private static readonly uint[] LessonRooms =
+        [535, 537, 538, 539, 540, 541, 542, 543, 544, 545, 546, 547, 548, 549, 550, 551, 552, 1127, 1128, 1129];
+
+    private readonly Dictionary<uint, uint> quests = [];
     private readonly Dictionary<uint, DutyInfo> duties = [];
     private readonly Dictionary<uint, uint> instances = [];
     private readonly Dictionary<byte, RouletteInfo> roulettes = [];
 
     public Catalog()
     {
-        var supported = Svc.Data.GetExcelSheet<DawnContent>().Select(x => x.Content.RowId).ToHashSet();
+        var dawn = Svc.Data.GetExcelSheet<DawnContent>();
+        var participants = Svc.Data.GetSubrowExcelSheet<DawnContentParticipable>();
+        var supported = dawn.Where(x => participants.HasRow(x.RowId) && participants.GetSubrowCount(x.RowId) > 1).Select(x => x.Content.RowId).ToHashSet();
+        var trusted = dawn.Where(x => x.Unknown13).Select(x => x.Content.RowId).ToHashSet();
+        foreach (var row in Svc.Data.GetExcelSheet<VVDData>())
+            this.quests[row.ContentFinderCondition.RowId] = row.UnlockQuest.RowId;
+
         foreach (var row in Svc.Data.GetExcelSheet<ContentFinderCondition>())
         {
             var name = row.Name.ExtractText();
-            if (row.TerritoryType.RowId == 0 || name.Length == 0 || row.PvP || row.ContentLinkType != InstanceContentLink || !row.IsInDutyFinder)
+            if (row.TerritoryType.RowId == 0 || name.Length == 0 || row.PvP)
                 continue;
 
             var members = row.ContentMemberType.Value;
@@ -31,12 +49,18 @@ internal sealed class Catalog
                 4 => DutyKind.Trial,
                 5 or 28 => parties > 1 ? DutyKind.AllianceRaid : DutyKind.Raid,
                 37 => DutyKind.AllianceRaid,
+                20 when LessonRooms.Contains(row.TerritoryType.RowId) => DutyKind.Lesson,
+                30 when VariantDungeons.Contains(row.TerritoryType.RowId) => DutyKind.Variant,
+                40 => DutyKind.Crucible,
                 _ => DutyKind.Other,
             };
-            if (kind == DutyKind.Other)
+            // The last three have their own ways in.
+            var ownWay = kind is DutyKind.Lesson or DutyKind.Variant or DutyKind.Crucible;
+            if (kind == DutyKind.Other || !ownWay && (row.ContentLinkType != InstanceContentLink || !row.IsInDutyFinder))
                 continue;
 
-            this.instances[row.RowId] = row.Content.RowId;
+            if (row.ContentLinkType == InstanceContentLink)
+                this.instances[row.RowId] = row.Content.RowId;
             this.duties[row.RowId] = new DutyInfo(row.RowId, row.TerritoryType.RowId, char.ToUpperInvariant(name[0]) + name[1..], kind)
             {
                 RequiredLevel = row.ClassJobLevelRequired,
@@ -46,6 +70,8 @@ internal sealed class Catalog
                 Tanks = members.TanksPerParty,
                 Healers = members.HealersPerParty,
                 HasSupport = supported.Contains(row.RowId),
+                HasTrust = trusted.Contains(row.RowId) && row.ClassJobLevelRequired >= Leveling.FirstTrustLevel,
+                SquadronIndex = Array.IndexOf(SquadronMissions, row.TerritoryType.RowId),
                 IsHighEnd = row.HighEndDuty || row.ContentType.RowId is 28 or 37,
                 AllowsUnrestricted = row.AllowUndersized,
                 Order = row.SortKey,
@@ -84,19 +110,64 @@ internal sealed class Catalog
 
     public RouletteInfo? Roulette(uint id) => id <= byte.MaxValue ? this.roulettes.GetValueOrDefault((byte)id) : null;
 
-    public string Name(PlanEntry entry) => (entry.IsRoulette ? this.Roulette(entry.Id)?.Name : this.Duty(entry.Id)?.Name) ?? "Unknown duty";
+    public string Name(PlanEntry entry) => entry.IsLeveling
+        ? $"{(entry.Mode == EntryMode.Trust ? "Trust leveling" : "Leveling")}{(entry.UntilLevel > 0 ? $" to {entry.UntilLevel}" : "")}"
+        : (entry.IsRoulette ? this.Roulette(entry.Id)?.Name : this.Duty(entry.Id)?.Name) ?? "Unknown duty";
 
-    public bool IsUnlocked(DutyInfo duty) => UIState.IsInstanceContentUnlocked(this.instances[duty.Id]);
+    /// <summary>Counts from 0, in the window of the variant dungeons.</summary>
+    public static int VariantIndex(DutyInfo duty) => Array.IndexOf(VariantDungeons, duty.TerritoryId);
+
+    /// <summary>The row of the Tutorial sheet.</summary>
+    public static int LessonIndex(DutyInfo duty) => Array.IndexOf(LessonRooms, duty.TerritoryId);
+
+    /// <summary>What isn't known is left to the game, which says it at the door.</summary>
+    public bool IsUnlocked(DutyInfo duty) => duty.Kind switch
+    {
+        DutyKind.Variant => !this.quests.TryGetValue(duty.Id, out var quest) || quest == 0 || QuestManager.IsQuestComplete(quest),
+        DutyKind.Lesson or DutyKind.Crucible => true,
+        _ => !this.instances.TryGetValue(duty.Id, out var instance) || UIState.IsInstanceContentUnlocked(instance),
+    };
+
+    /// <summary>The lessons for the job the character has now.</summary>
+    public static IReadOnlyList<int> LessonsFor(uint job, int level)
+    {
+        // The newer jobs have no lessons.
+        IEnumerable<uint> rows = job switch
+        {
+            1 or 3 or 19 or 21 or 32 => Svc.Data.GetExcelSheet<TutorialTank>().Select(x => x.Objective.RowId),
+            6 or 24 or 28 or 33 => Svc.Data.GetExcelSheet<TutorialHealer>().Select(x => x.Objective.RowId),
+            2 or 4 or 5 or 7 or 20 or 22 or 23 or 25 or 26 or 27 or 29 or 30 or 31 => Svc.Data.GetExcelSheet<TutorialDPS>().Select(x => x.Objective.RowId),
+            _ => [],
+        };
+        if (level >= 49 && JobGroups.RoleOf(job) != JobRole.None)
+            rows = rows.Concat(Svc.Data.GetExcelSheet<TutorialGimmick>().Select(x => x.Objective.RowId));
+        return [.. rows.Select(x => (int)x).Distinct()];
+    }
 
     /// <summary>Why this can't be queued for now, or null.</summary>
     public string? FindProblem(PlanEntry entry)
     {
         if (!Player.IsLoggedIn)
             return "You aren't logged in.";
+        // The gearset decides about the job and the level, so the rest is looked at once it is worn.
+        if (entry.Gearset > 0 && !Gearsets.IsWorn(entry.Gearset))
+            return Gearsets.Exists(entry.Gearset) ? null : $"There is no gearset {entry.Gearset}.";
+        if (entry.IsLeveling)
+        {
+            return Player.Role == JobRole.None ? "Change to a combat job first." :
+                Player.Level < (entry.Mode == EntryMode.Trust ? Leveling.FirstTrustLevel : Leveling.FirstLevel) ? "Your level is too low for this kind of leveling." :
+                Player.Facts(true).PartySize > 1 ? "Leveling with NPCs is only for one player. Leave the party first." : null;
+        }
+
         if (entry.IsRoulette)
             return this.Roulette(entry.Id) is { } roulette ? QueueRules.FindProblem(roulette, Player.Facts(true)) : "This roulette doesn't exist anymore.";
-        return this.Duty(entry.Id) is { } duty ? QueueRules.FindProblem(duty, entry.Mode, Player.Facts(this.IsUnlocked(duty))) : "This duty doesn't exist anymore.";
+        return this.Duty(entry.Id) is { } duty ? this.FindProblem(duty, entry.Mode) : "This duty doesn't exist anymore.";
     }
+
+    private string? FindProblem(DutyInfo duty, EntryMode mode) =>
+        QueueRules.FindProblem(duty, mode, Player.Facts(this.IsUnlocked(duty))) ??
+        (duty.Kind == DutyKind.Lesson && !LessonsFor(Player.JobId, Player.Level).Contains(LessonIndex(duty)) ? $"{duty.Name} isn't for your job." : null) ??
+        (mode == EntryMode.Squadron && Places.OwnCompany is null ? "You aren't in a Grand Company, so you have no squadron." : null);
 
     public static unsafe bool HasBonus(byte roulette) => FFXIVClientStructs.FFXIV.Client.Game.UI.InstanceContent.Instance()->IsRouletteIncomplete(roulette);
 }
