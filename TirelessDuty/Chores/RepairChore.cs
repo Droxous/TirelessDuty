@@ -19,6 +19,9 @@ internal sealed class RepairChore(Configuration config, Errands errands) : Chore
     private const string Window = "Repair";
     private const int RepairAll = 0;
 
+    /// <summary>Without Dark Matter nothing changes, however often it is tried.</summary>
+    private const int MostTries = 4;
+
     /// <summary>What an NPC has to offer to be a mender.</summary>
     private const uint MendHandler = 720915;
 
@@ -68,11 +71,15 @@ internal sealed class RepairChore(Configuration config, Errands errands) : Chore
 
     private IEnumerable<Step> RepairHere()
     {
-        for (var i = 0; i < 15 && this.IsNeeded() && GameUi.IsOpen(Window); i++)
+        var before = Player.WorstGear();
+        for (var (i, tries) = (0, 0); i < 15 && tries < MostTries && this.IsNeeded() && GameUi.IsOpen(Window); i++)
         {
             if (!GameUi.Answer(true))
                 GameUi.Send(Window, RepairAll);
             yield return Step.Until(() => !this.IsNeeded(), 1);
+            var now = Player.WorstGear();
+            tries = now > before || !Player.IsReady ? 0 : tries + 1;
+            before = now;
         }
     }
 

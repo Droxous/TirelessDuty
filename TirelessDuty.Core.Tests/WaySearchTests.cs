@@ -30,6 +30,24 @@ public class WaySearchTests
     }
 
     [Fact]
+    public void KeepsTheWayToSomeoneWhoWalks()
+    {
+        Assert.True(WaySearch.KeepsWay(Goal, Goal + new Vector3(1.5f, 0, 0), TimeSpan.FromMinutes(1)));
+        Assert.True(WaySearch.KeepsWay(Goal, Goal + new Vector3(5, 0, 0), TimeSpan.FromSeconds(0.5)));
+        Assert.False(WaySearch.KeepsWay(Goal, Goal + new Vector3(5, 0, 0), TimeSpan.FromSeconds(1)));
+        Assert.False(WaySearch.KeepsWay(Goal, Goal + new Vector3(20, 0, 0), TimeSpan.Zero));
+    }
+
+    [Fact]
+    public void AStepAsideDoesNotStartOver()
+    {
+        this.search.Next(Goal, Start);
+        this.search.GotCloser(Start);
+        Assert.Equal(WayKind.Jumps, this.search.Next(Goal + new Vector3(1, 0, 0), Start));
+        Assert.Equal(WayKind.Walk, this.search.Next(Goal + new Vector3(3, 0, 0), Start));
+    }
+
+    [Fact]
     public void WalkingBackAndForthIsNoProgress()
     {
         this.search.Next(Goal, Start);
