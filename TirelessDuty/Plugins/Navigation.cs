@@ -11,6 +11,9 @@ internal sealed class Navigation : IDisposable
     public const string PluginName = "TirelessNavigation";
     private const string Prefix = "MappingTheRealm.";
 
+    /// <summary>For the way through the world everything else is as the player set it up there.</summary>
+    private static readonly MovementOptions World = new() { StayInZone = null, UseMount = null, UseFlight = null, UseJumps = null, LandAndDismount = true };
+
     /// <summary>Its own options that matter in a duty. They are matched by name.</summary>
     private sealed record MovementOptions
     {
@@ -24,6 +27,10 @@ internal sealed class Navigation : IDisposable
 
         /// <summary>A jump that is missed in a duty costs more than the way around.</summary>
         public bool? UseJumps { get; init; } = false;
+
+        public bool? LandAndDismount { get; init; }
+
+        public bool? EnterHouse { get; init; }
     }
 
     private readonly ICallGateSubscriber<bool> isReady = Gate<bool>("IsReady");
@@ -36,6 +43,23 @@ internal sealed class Navigation : IDisposable
         Svc.PluginInterface.GetIpcSubscriber<Vector3, bool, MovementOptions?, Task>(Prefix + "MoveToWithOptions");
     private readonly ICallGateSubscriber<ulong, float, float, bool, MovementOptions?, Task> follow =
         Svc.PluginInterface.GetIpcSubscriber<ulong, float, float, bool, MovementOptions?, Task>(Prefix + "FollowObject");
+
+    private readonly ICallGateSubscriber<uint, MovementOptions?, Task> toTerritory =
+        Svc.PluginInterface.GetIpcSubscriber<uint, MovementOptions?, Task>(Prefix + "PathToTerritory");
+    private readonly ICallGateSubscriber<uint, Vector3, MovementOptions?, Task> toPoint =
+        Svc.PluginInterface.GetIpcSubscriber<uint, Vector3, MovementOptions?, Task>(Prefix + "PathTo");
+    private readonly ICallGateSubscriber<uint, Vector3, uint, float, MovementOptions?, Task> toObject =
+        Svc.PluginInterface.GetIpcSubscriber<uint, Vector3, uint, float, MovementOptions?, Task>(Prefix + "PathToInteractable");
+    private readonly ICallGateSubscriber<uint, MovementOptions?, Task> toNpc =
+        Svc.PluginInterface.GetIpcSubscriber<uint, MovementOptions?, Task>(Prefix + "PathToEnpc");
+    private readonly ICallGateSubscriber<uint[], MovementOptions?, Task> toNearest =
+        Svc.PluginInterface.GetIpcSubscriber<uint[], MovementOptions?, Task>(Prefix + "PathToNearestInteractable");
+    private readonly ICallGateSubscriber<MovementOptions?, Task> toMender =
+        Svc.PluginInterface.GetIpcSubscriber<MovementOptions?, Task>(Prefix + "PathToNearestMender");
+    private readonly ICallGateSubscriber<uint, int, int, MovementOptions?, Task> toPlot =
+        Svc.PluginInterface.GetIpcSubscriber<uint, int, int, MovementOptions?, Task>(Prefix + "PathToHousingPlot");
+    private readonly ICallGateSubscriber<uint, int, bool, int, MovementOptions?, Task> toApartment =
+        Svc.PluginInterface.GetIpcSubscriber<uint, int, bool, int, MovementOptions?, Task>(Prefix + "PathToApartment");
 
     private Task? route;
     private Vector3? goal;
@@ -105,6 +129,33 @@ internal sealed class Navigation : IDisposable
         this.Start(() => this.follow.InvokeFunc(id, min, max, false, new MovementOptions()));
         this.followed = id;
     }
+
+    /// <summary>Ways through the world, with teleports. <see cref="IsWalking"/> tells when they are over, <see cref="TripProblem"/> how.</summary>
+    public void TravelTo(uint territory) => this.Start(() => this.toTerritory.InvokeFunc(territory, World));
+
+    public void TravelTo(uint territory, Vector3 point) => this.Start(() => this.toPoint.InvokeFunc(territory, point, World));
+
+    public void TravelTo(uint territory, Vector3 point, uint baseId, float within) =>
+        this.Start(() => this.toObject.InvokeFunc(territory, point, baseId, within, World));
+
+    public void TravelToNpc(uint baseId) => this.Start(() => this.toNpc.InvokeFunc(baseId, World));
+
+    public void TravelToNearest(uint[] baseIds) => this.Start(() => this.toNearest.InvokeFunc(baseIds, World));
+
+    public void TravelToMender() => this.Start(() => this.toMender.InvokeFunc(World));
+
+    /// <param name="ward">Counts from 1, and so does the plot.</param>
+    public void TravelIntoHouse(uint territory, int ward, int plot) =>
+        this.Start(() => this.toPlot.InvokeFunc(territory, ward, plot, World with { EnterHouse = true }));
+
+    public void TravelIntoApartment(uint territory, int ward, bool subdivision, int room) =>
+        this.Start(() => this.toApartment.InvokeFunc(territory, ward, subdivision, room, World));
+
+    /// <summary>Why the last way through the world didn't work, or null.</summary>
+    public string? TripProblem =>
+        this.route is null ? "Tireless Navigation doesn't answer." :
+        this.route.IsCompletedSuccessfully ? null :
+        this.route.IsCanceled ? "The way was stopped." : this.route.Exception?.GetBaseException().Message ?? "The way isn't over yet.";
 
     /// <summary>Only ever stops what was started from here.</summary>
     public void Stop()

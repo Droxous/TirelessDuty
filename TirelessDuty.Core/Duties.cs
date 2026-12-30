@@ -7,6 +7,13 @@ public enum DutyKind
     Raid,
     AllianceRaid,
     Guildhest,
+    Variant,
+
+    /// <summary>A lesson in the Hall of the Novice.</summary>
+    Lesson,
+
+    /// <summary>A board of the Crucible of the Unbroken.</summary>
+    Crucible,
     Other,
 }
 
@@ -25,6 +32,11 @@ public sealed record DutyInfo(uint Id, uint TerritoryId, string Name, DutyKind K
     public int Healers { get; init; } = 1;
 
     public bool HasSupport { get; init; }
+
+    public bool HasTrust { get; init; }
+
+    /// <summary>The place in the list of the own squadron's missions, or -1.</summary>
+    public int SquadronIndex { get; init; } = -1;
 
     /// <summary>Extreme, savage and the like. These aren't for strangers who don't expect a plugin.</summary>
     public bool IsHighEnd { get; init; }
@@ -59,6 +71,15 @@ public enum EntryMode
 
     /// <summary>Unrestricted party: at full level, alone or with the own party.</summary>
     Unrestricted,
+
+    /// <summary>With the Scions, who gain levels on the way.</summary>
+    Trust,
+
+    /// <summary>With the own Grand Company squadron.</summary>
+    Squadron,
+    Variant,
+    Lesson,
+    Crucible,
 }
 
 /// <summary>One thing to queue for.</summary>
@@ -76,10 +97,25 @@ public sealed record PlanEntry
     /// <summary>Left out once today's bonus is earned.</summary>
     public bool OnlyForBonus { get; init; }
 
+    /// <summary>Always the best duty for the level the character has by then.</summary>
+    public bool IsLeveling { get; init; }
+
+    /// <summary>For leveling: goes on until this level, however many runs it takes.</summary>
+    public int UntilLevel { get; init; }
+
+    /// <summary>For a variant dungeon: which of its ways to take. Zero lets the path decide.</summary>
+    public int Route { get; init; }
+
+    /// <summary>The number of the gearset to change to before it, or zero to stay as you are.</summary>
+    public int Gearset { get; init; }
+
     public static PlanEntry Duty(uint id, EntryMode mode, int runs = 1) => new() { Id = id, Mode = mode, Runs = runs };
 
     public static PlanEntry Roulette(byte id, bool onlyForBonus = true) =>
         new() { IsRoulette = true, Id = id, Mode = EntryMode.Matched, OnlyForBonus = onlyForBonus };
+
+    /// <param name="mode">Duty Support or Trust.</param>
+    public static PlanEntry Leveling(EntryMode mode, int untilLevel) => new() { IsLeveling = true, Mode = mode, UntilLevel = untilLevel };
 }
 
 public sealed record PlayerFacts
@@ -113,8 +149,20 @@ public static class QueueRules
         {
             case EntryMode.Support when !duty.HasSupport:
                 return $"{duty.Name} has no Duty Support.";
-            case EntryMode.Support when player.PartySize > 1:
-                return "Duty Support is only for one player. Leave the party first.";
+            case EntryMode.Trust when !duty.HasTrust:
+                return $"{duty.Name} can't be played with Trust.";
+            case EntryMode.Squadron when duty.SquadronIndex < 0:
+                return $"{duty.Name} is no mission for a squadron.";
+            case EntryMode.Variant when duty.Kind != DutyKind.Variant:
+                return $"{duty.Name} is no variant dungeon.";
+            case EntryMode.Lesson when duty.Kind != DutyKind.Lesson:
+                return $"{duty.Name} isn't in the Hall of the Novice.";
+            case EntryMode.Crucible when duty.Kind != DutyKind.Crucible:
+                return $"{duty.Name} isn't in the Crucible of the Unbroken.";
+            case EntryMode.Matched or EntryMode.Unrestricted when duty.Kind is DutyKind.Variant or DutyKind.Lesson or DutyKind.Crucible:
+                return $"{duty.Name} isn't in the Duty Finder.";
+            case EntryMode.Support or EntryMode.Trust or EntryMode.Squadron or EntryMode.Lesson or EntryMode.Crucible when player.PartySize > 1:
+                return "That is only for one player. Leave the party first.";
             case EntryMode.Unrestricted when !duty.AllowsUnrestricted:
                 return $"{duty.Name} can't be entered with an unrestricted party.";
             case EntryMode.Unrestricted:
@@ -123,7 +171,7 @@ public static class QueueRules
 
         if (duty.RequiredItemLevel > player.ItemLevel)
             return $"{duty.Name} needs item level {duty.RequiredItemLevel}. Yours is {player.ItemLevel}.";
-        if (mode == EntryMode.Support)
+        if (mode != EntryMode.Matched)
             return null;
         if (duty.IsHighEnd && player.PartySize < duty.PartySize * duty.Parties)
             return $"{duty.Name} is high-end. It needs a full party of your own.";

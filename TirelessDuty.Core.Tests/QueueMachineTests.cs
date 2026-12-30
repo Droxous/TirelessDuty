@@ -74,6 +74,23 @@ public class QueueMachineTests
     }
 
     [Fact]
+    public void WaitsForACharacterWhoIsStillOnTheWay()
+    {
+        this.Play(ClientQueue.None);
+        Assert.Empty(this.Play(ClientQueue.None, 300, x => x with { IsRegistering = true }));
+        Assert.Equal(QueueOutcome.Running, this.machine.Outcome);
+        Assert.Single(this.Play(ClientQueue.Ready, 4));
+    }
+
+    [Fact]
+    public void SaysWhyItCouldNotRegister()
+    {
+        this.Play(ClientQueue.None);
+        Assert.Empty(this.Play(ClientQueue.None, 1, x => x with { RegisterProblem = "No squadron." }));
+        Assert.Equal((QueueOutcome.Failed, "No squadron."), (this.machine.Outcome, this.machine.Problem));
+    }
+
+    [Fact]
     public void NeverAcceptsTheWrongDuty()
     {
         this.Play(ClientQueue.None);

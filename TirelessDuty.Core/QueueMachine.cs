@@ -28,6 +28,12 @@ public sealed record QueueSnapshot
 
     /// <summary>Why the duty that is ready isn't what was asked for.</summary>
     public string? PopProblem { get; init; }
+
+    /// <summary>The character is still on the way to whoever lets it in, or picks a party.</summary>
+    public bool IsRegistering { get; init; }
+
+    /// <summary>Why that didn't work.</summary>
+    public string? RegisterProblem { get; init; }
 }
 
 public sealed record QueueOptions
@@ -107,6 +113,9 @@ public sealed class QueueMachine(QueueOptions options)
 
         if (this.leaving is not null)
             return this.Leave(game);
+
+        if (game.RegisterProblem is { } refused)
+            return this.Fail(refused);
 
         // The queue is empty for a moment between accepting and the loading screen.
         if (game.IsLoading)
@@ -200,6 +209,12 @@ public sealed class QueueMachine(QueueOptions options)
     {
         if (this.Phase == QueuePhase.Submitted)
         {
+            if (game.IsRegistering)
+            {
+                this.since = game.Now;
+                return QueueCommand.None;
+            }
+
             if (game.Now - this.since < SubmitLimit)
                 return QueueCommand.None;
             if (this.attempts >= options.Attempts)

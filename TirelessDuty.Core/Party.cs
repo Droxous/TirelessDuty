@@ -24,7 +24,7 @@ public static class DriveRules
     public static DriveMode Choose(DriveFacts facts)
     {
         if (facts.Mode != EntryMode.Matched)
-            return facts.HasPath ? DriveMode.Path : facts.Kind is DutyKind.Trial or DutyKind.Raid ? DriveMode.Arena : DriveMode.HandsOff;
+            return facts.HasPath ? DriveMode.Path : facts.Kind is DutyKind.Trial or DutyKind.Raid or DutyKind.Lesson ? DriveMode.Arena : DriveMode.HandsOff;
 
         // Strangers set the pace, unless they wait for the tank.
         return facts.Kind switch

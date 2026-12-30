@@ -1,5 +1,7 @@
 using Dalamud.Configuration;
+using TirelessDuty.Chores;
 using TirelessDuty.Core;
+using TirelessDuty.Driving;
 
 namespace TirelessDuty;
 
@@ -24,6 +26,14 @@ public sealed class Configuration : IPluginConfiguration
     public StopRules Rules { get; set; } = new();
 
     public bool AutoAccept { get; set; } = true;
+
+    public TrustChoice Trust { get; set; } = TrustChoice.Game;
+
+    /// <summary>The Scions the player picked, by the names the game gives them.</summary>
+    public List<string> TrustMembers { get; set; } = [];
+
+    /// <summary>Takes the lowest of the squadron along, instead of whoever is picked in its window.</summary>
+    public bool LevelSquadron { get; set; } = true;
 
     public int AcceptDelay { get; set; } = 3;
 
@@ -56,15 +66,21 @@ public sealed class Configuration : IPluginConfiguration
 
     public RotationChoice Rotation { get; set; }
 
-    public bool RepairGear { get; set; } = true;
+    /// <summary>What to do outside of duties, in this order.</summary>
+    public List<ChoreSetting> Chores { get; set; } = [];
 
     public int RepairBelow { get; set; } = 30;
 
-    /// <summary>Commands of other plugins, one after the other.</summary>
-    public List<string> BetweenRuns { get; set; } = [];
+    public RepairChoice RepairWith { get; set; }
 
-    /// <summary>Once every this many runs.</summary>
-    public int BetweenEvery { get; set; } = 1;
+    /// <summary>Commands of other plugins, one after the other.</summary>
+    public List<string> Commands { get; set; } = [];
+
+    public int BreakSeconds { get; set; } = 60;
+
+    public int BreakExtraSeconds { get; set; } = 60;
+
+    public Home Home { get; set; } = Home.Inn;
 
     public bool AnswerForAutoDuty { get; set; } = true;
 
@@ -74,12 +90,16 @@ public sealed class Configuration : IPluginConfiguration
     {
         try
         {
-            return Svc.PluginInterface.GetPluginConfig() as Configuration ?? new Configuration();
+            var config = Svc.PluginInterface.GetPluginConfig() as Configuration ?? new Configuration();
+            ChoreList.Complete(config.Chores);
+            return config;
         }
         catch (Exception e)
         {
             Svc.Log.Error(e, "The settings can't be read, so the defaults are used");
-            return new Configuration();
+            var fresh = new Configuration();
+            ChoreList.Complete(fresh.Chores);
+            return fresh;
         }
     }
 
