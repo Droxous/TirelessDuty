@@ -26,6 +26,7 @@ internal sealed class BossMod : IDisposable
 
     private readonly ICallGateSubscriber<string, bool, bool> create = Svc.PluginInterface.GetIpcSubscriber<string, bool, bool>(Prefix + "Presets.Create");
     private readonly ICallGateSubscriber<string?> active = Svc.PluginInterface.GetIpcSubscriber<string?>(Prefix + "Presets.GetActive");
+    private readonly ICallGateSubscriber<List<string>> allActive = Svc.PluginInterface.GetIpcSubscriber<List<string>>(Prefix + "Presets.GetActiveList");
     private readonly ICallGateSubscriber<string, bool> activate = Svc.PluginInterface.GetIpcSubscriber<string, bool>(Prefix + "Presets.SetActive");
     private readonly ICallGateSubscriber<bool> clear = Svc.PluginInterface.GetIpcSubscriber<bool>(Prefix + "Presets.ClearActive");
     private readonly ICallGateSubscriber<string, string, string, string, bool> set =
@@ -107,7 +108,8 @@ internal sealed class BossMod : IDisposable
     private bool IsSwitchedOff()
     {
         this.startedAt = DateTime.UtcNow;
-        return string.IsNullOrEmpty(Ipc.Ask(this.active.InvokeFunc, PresetName));
+        // The other call only names a preset when there is exactly one.
+        return this.allActive.HasFunction ? Ipc.Ask(this.allActive.InvokeFunc, [PresetName]).Count == 0 : string.IsNullOrEmpty(Ipc.Ask(this.active.InvokeFunc, PresetName));
     }
 
     private void Begin(JobRole role, Configuration config)
