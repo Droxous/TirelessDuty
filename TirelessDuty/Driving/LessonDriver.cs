@@ -40,6 +40,9 @@ internal sealed class LessonDriver(uint territory, World world, Character charac
 
     public string? Problem => DateTime.UtcNow - this.lastProgress > Limit ? "The lesson doesn't go on." : null;
 
+    /// <summary>Only once the reward is taken.</summary>
+    public bool MayEnd => false;
+
     /// <summary>Whether the plugin that dodges has the character, also outside of a fight.</summary>
     public bool IsDodging { get; private set; }
 

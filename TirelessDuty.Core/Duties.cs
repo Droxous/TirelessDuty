@@ -15,6 +15,9 @@ public enum DutyKind
     /// <summary>A board of the Crucible of the Unbroken.</summary>
     Crucible,
     Other,
+
+    /// <summary>Ten floors of a deep dungeon.</summary>
+    DeepDungeon,
 }
 
 public sealed record DutyInfo(uint Id, uint TerritoryId, string Name, DutyKind Kind)
@@ -80,6 +83,9 @@ public enum EntryMode
     Variant,
     Lesson,
     Crucible,
+
+    /// <summary>With a save of the deep dungeon, alone or with the own party.</summary>
+    DeepDungeon,
 }
 
 /// <summary>One thing to queue for.</summary>
@@ -137,6 +143,9 @@ public sealed record PlanEntry
     /// <summary>For the Crucible: the player's own list of familiars and items to use. Empty for the one of the moment.</summary>
     public string Favorites { get; init; } = "";
 
+    /// <summary>For a deep dungeon: goes on until this floor, ten by ten. Zero ends with the first ten.</summary>
+    public int LastFloor { get; init; }
+
     /// <summary>The number of the gearset to change to before it, or zero to stay as you are.</summary>
     public int Gearset { get; init; }
 
@@ -192,13 +201,15 @@ public static class QueueRules
                 return $"{duty.Name} isn't in the Hall of the Novice.";
             case EntryMode.Crucible when duty.Kind != DutyKind.Crucible:
                 return $"{duty.Name} isn't in the Crucible of the Unbroken.";
-            case EntryMode.Matched or EntryMode.Unrestricted when duty.Kind is DutyKind.Variant or DutyKind.Lesson or DutyKind.Crucible:
+            case EntryMode.DeepDungeon when duty.Kind != DutyKind.DeepDungeon:
+                return $"{duty.Name} is no deep dungeon.";
+            case EntryMode.Matched or EntryMode.Unrestricted when duty.Kind is DutyKind.Variant or DutyKind.Lesson or DutyKind.Crucible or DutyKind.DeepDungeon:
                 return $"{duty.Name} isn't in the Duty Finder.";
             case EntryMode.Support or EntryMode.Trust or EntryMode.Squadron or EntryMode.Lesson or EntryMode.Crucible when player.PartySize > 1:
                 return "That is only for one player. Leave the party first.";
             case EntryMode.Unrestricted when !duty.AllowsUnrestricted:
                 return $"{duty.Name} can't be entered with an unrestricted party.";
-            case EntryMode.Unrestricted:
+            case EntryMode.Unrestricted or EntryMode.DeepDungeon:
                 return player.PartySize > duty.PartySize * duty.Parties ? $"The party is too big for {duty.Name}." : null;
         }
 
