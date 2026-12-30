@@ -156,30 +156,33 @@ internal sealed class StoreChore(Errands errands, GlamourLog glamour, bool toArm
     private uint? Find() => World.FindByEvent(toArmoire ? ArmoireEvent : DresserEvent);
 }
 
-/// <summary>Buys what is on a list of Knightshopper.</summary>
-internal sealed class ShopChore(Configuration config, Knightshopper shopper) : Chore
+/// <summary>Buys what is on a list of Tireless Shopper or Knightshopper.</summary>
+internal sealed class ShopChore(Configuration config, TirelessShopper tireless, Knightshopper knight) : Chore
 {
     public override string Title => "Go shopping";
 
-    public override string Description => "Spends one currency on what is on your list in Knightshopper.";
+    public override string Description => "Buys what is on one of your lists in Tireless Shopper, or what Knightshopper buys for one currency.";
 
-    public override string? FindProblem() => Knightshopper.IsAvailable ? null : "Knightshopper isn't installed.";
+    public override string? FindProblem() => TirelessShopper.IsUsed
+        ? config.ShopList == Guid.Empty ? "No shopping list is chosen." : null
+        : Knightshopper.IsAvailable ? null : "Neither Tireless Shopper nor Knightshopper is installed.";
 
     public override bool IsNeeded() => true;
 
     public override IEnumerable<Step> Run()
     {
-        this.Status = "Knightshopper is shopping";
-        var (started, refused) = shopper.Start(config.ShopWith);
+        this.Status = "Shopping";
+        Shopper shopper = TirelessShopper.IsUsed ? tireless : knight;
+        var (started, refused) = TirelessShopper.IsUsed ? tireless.Start(config.ShopList) : knight.Start(config.ShopWith);
         if (refused is not null)
-            throw new RoutineException($"Knightshopper didn't start: {refused}");
+            throw new RoutineException($"The shopping didn't start: {refused}");
         if (started is not { } purchase)
             yield break;
         try
         {
-            yield return Step.Until(() => !shopper.IsRunning(purchase), 1200, "Knightshopper took too long.");
+            yield return Step.Until(() => !shopper.IsRunning(purchase), 1200, "The shopping took too long.");
             if (shopper.FindProblem(purchase) is { } problem)
-                throw new RoutineException($"Knightshopper stopped: {problem}");
+                throw new RoutineException($"The shopping stopped: {problem}");
         }
         finally
         {

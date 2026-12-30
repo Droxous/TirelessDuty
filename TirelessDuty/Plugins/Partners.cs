@@ -122,26 +122,21 @@ internal sealed class Stylist
     public bool Update() => Ipc.Tell(() => this.update.InvokeAction(null, true));
 }
 
-/// <summary>Buys what is on its lists.</summary>
-internal sealed class Knightshopper
+/// <summary>What the two plugins that buy things have in common.</summary>
+internal abstract class Shopper(string name)
 {
-    public const string Name = "Knightshopper";
-
     private const int Started = 0;
     private const int EmptyList = 3;
 
-    private readonly ICallGateSubscriber<int, (int, Guid, string)> start = Svc.PluginInterface.GetIpcSubscriber<int, (int, Guid, string)>("Knightshopper.Purchase.Start");
-    private readonly ICallGateSubscriber<Guid, bool> running = Svc.PluginInterface.GetIpcSubscriber<Guid, bool>("Knightshopper.Purchase.IsRunning");
-    private readonly ICallGateSubscriber<Guid, bool> cancel = Svc.PluginInterface.GetIpcSubscriber<Guid, bool>("Knightshopper.Purchase.Cancel");
+    private readonly ICallGateSubscriber<Guid, bool> running = Svc.PluginInterface.GetIpcSubscriber<Guid, bool>($"{name}.Purchase.IsRunning");
+    private readonly ICallGateSubscriber<Guid, bool> cancel = Svc.PluginInterface.GetIpcSubscriber<Guid, bool>($"{name}.Purchase.Cancel");
     private readonly ICallGateSubscriber<Guid, (int, int, int, uint, string)> status =
-        Svc.PluginInterface.GetIpcSubscriber<Guid, (int, int, int, uint, string)>("Knightshopper.Purchase.GetStatus");
+        Svc.PluginInterface.GetIpcSubscriber<Guid, (int, int, int, uint, string)>($"{name}.Purchase.GetStatus");
 
-    public static bool IsAvailable => Ipc.IsLoaded(Name);
-
-    /// <summary>Starts shopping. The purchase is null when there is nothing to buy or when it can't.</summary>
-    public (Guid? Purchase, string? Problem) Start(ShopCurrency currency)
+    /// <summary>The purchase is null when there is nothing to buy or when it can't.</summary>
+    protected static (Guid? Purchase, string? Problem) Start(Func<(int, Guid, string)> call)
     {
-        var (result, id, message) = Ipc.Ask(() => this.start.InvokeFunc((int)currency), (-1, Guid.Empty, "It didn't answer."));
+        var (result, id, message) = Ipc.Ask(call, (-1, Guid.Empty, "It didn't answer."));
         return result switch
         {
             Started => (id, null),
@@ -165,6 +160,44 @@ internal sealed class Knightshopper
         if (this.IsRunning(purchase))
             Ipc.Ask(() => this.cancel.InvokeFunc(purchase), false);
     }
+}
+
+/// <summary>Buys what is on its lists.</summary>
+internal sealed class Knightshopper() : Shopper(Name)
+{
+    public const string Name = "Knightshopper";
+
+    private readonly ICallGateSubscriber<int, (int, Guid, string)> start = Svc.PluginInterface.GetIpcSubscriber<int, (int, Guid, string)>($"{Name}.Purchase.Start");
+
+    public static bool IsAvailable => Ipc.IsLoaded(Name);
+
+    public (Guid? Purchase, string? Problem) Start(ShopCurrency currency) => Start(() => this.start.InvokeFunc((int)currency));
+}
+
+/// <summary>Buys what is on one of the player's lists there.</summary>
+internal sealed class TirelessShopper() : Shopper(Name)
+{
+    public const string Name = "TirelessShopper";
+
+    private readonly ICallGateSubscriber<(Guid, string)[]> lists = Svc.PluginInterface.GetIpcSubscriber<(Guid, string)[]>($"{Name}.GetLists");
+    private readonly ICallGateSubscriber<Guid, (int, Guid, string)> start = Svc.PluginInterface.GetIpcSubscriber<Guid, (int, Guid, string)>($"{Name}.Purchase.StartList");
+
+    /// <summary>Whoever still has Knightshopper goes on with it, because their lists are there.</summary>
+    public static bool IsUsed => Ipc.IsLoaded(Name) && !Knightshopper.IsAvailable;
+
+    public (Guid Id, string Name)[] Lists => Ipc.Ask(this.lists.InvokeFunc, []);
+
+    public (Guid? Purchase, string? Problem) Start(Guid list) => Start(() => this.start.InvokeFunc(list));
+}
+
+/// <summary>Sells and sorts what is in the bags.</summary>
+internal sealed class JunkAway
+{
+    public const string Name = "JunkAway";
+
+    private readonly ICallGateSubscriber<bool> busy = Svc.PluginInterface.GetIpcSubscriber<bool>($"{Name}.IsBusy");
+
+    public bool IsBusy => Ipc.Ask(this.busy.InvokeFunc, false);
 }
 
 /// <summary>Changes the character.</summary>
