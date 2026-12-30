@@ -95,7 +95,7 @@ internal sealed class Session : IDisposable
         this.bossMod = bossMod;
         this.rotation = rotation;
         this.world = new World(bossMod);
-        this.character = new Character(navigation, bossMod, rotation);
+        this.character = new Character(navigation, bossMod, rotation, this.world);
         this.errands = new Errands(navigation, this.character);
         this.entrances = new Entrances(config, catalog, this.errands);
         this.ChoreBook = new ChoreBook(config, this.errands, navigation);
@@ -572,6 +572,7 @@ internal sealed class Session : IDisposable
 
         this.Duty = duty;
         this.mode = this.entry!.Mode;
+        this.world.Route = this.entry.Route;
         this.deaths = 0;
         this.wasDead = false;
         this.Write($"Entered {duty.Name}");
@@ -810,6 +811,7 @@ internal sealed class Session : IDisposable
         this.navigation.Stop();
         this.rotation.Stop();
         this.bossMod.Stop();
+        this.character.Shoot(false);
         this.driver = null;
         this.learning = null;
         this.closedSince = null;

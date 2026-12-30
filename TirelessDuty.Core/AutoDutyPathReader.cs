@@ -40,7 +40,7 @@ public static partial class AutoDutyPathReader
 
             var problems = new List<string>();
             // Every action stays one step, because jumps count them.
-            PathStep[] steps = [.. actions.EnumerateArray().Select(x => ReadStep(x, problems))];
+            PathStep[] steps = [.. actions.EnumerateArray().Select(x => ReadStep(file.Territory, x, problems))];
             return new DutyPath(file.Territory, file.Name, steps) { Problems = [.. problems.Distinct()] };
         }
         catch (Exception e) when (e is JsonException or InvalidOperationException)
@@ -49,7 +49,7 @@ public static partial class AutoDutyPathReader
         }
     }
 
-    private static PathStep ReadStep(JsonElement action, List<string> problems)
+    private static PathStep ReadStep(uint territory, JsonElement action, List<string> problems)
     {
         var name = Text(action, "Name");
         var note = Text(action, "Note");
@@ -67,7 +67,7 @@ public static partial class AutoDutyPathReader
 
         string[] args = [.. (Get(action, "Arguments") is { ValueKind: JsonValueKind.Array } list ? list.EnumerateArray() : default)
             .Select(x => x.ValueKind == JsonValueKind.String ? x.GetString()! : x.ToString())];
-        var step = Translate(name, args, problems) with
+        var step = Translate(territory, name, args, problems) with
         {
             At = ReadPoint(Get(action, "Position")),
             Scope = scope,
@@ -85,7 +85,7 @@ public static partial class AutoDutyPathReader
 
     private static Condition? Join(params IEnumerable<Condition?> parts) => Condition.All([.. parts.OfType<Condition>()]);
 
-    private static PathStep Translate(string name, string[] args, List<string> problems)
+    private static PathStep Translate(uint territory, string name, string[] args, List<string> problems)
     {
         var first = args.Length > 0 ? args[0].Trim() : Wildcard;
         PathStep Step(StepKind kind, params string[] own) => new(kind) { Args = own };
@@ -102,7 +102,8 @@ public static partial class AutoDutyPathReader
             case "wait":
                 return int.TryParse(first, out _) ? Step(StepKind.Wait, first) : Unsupported();
             case "stopforcombat":
-                return bool.TryParse(first, out var stops) ? Step(StepKind.StopForCombat, stops ? "on" : "off") : Unsupported();
+                // Anything but "true" means no there, even nothing at all.
+                return Step(StepKind.StopForCombat, first.Equals("true", StringComparison.OrdinalIgnoreCase) ? "on" : "off");
             case "treasurecoffer":
                 return Step(StepKind.Treasure);
             case "boss":
@@ -120,6 +121,9 @@ public static partial class AutoDutyPathReader
                 return Step(StepKind.Dodging, IsOn(first) ? "on" : "off");
             case "modifyindex":
                 return int.TryParse(first, out _) ? Step(StepKind.GoToStep, first) : Unsupported();
+            // The only setting of AutoDuty itself that paths change: whether it may switch the rotation on.
+            case "chatcommand" when first.StartsWith("/autoduty config AutoManageRotationPluginState ", StringComparison.OrdinalIgnoreCase):
+                return Step(StepKind.Rotation, first.EndsWith("true", StringComparison.OrdinalIgnoreCase) ? "on" : "off");
             case "chatcommand":
                 return PathCommands.IsAllowed(first) ? Step(StepKind.Command, first) : Unsupported($"It sends \"{first}\", which Tireless Duty doesn't do.");
             case "selectyesno":
@@ -138,16 +142,63 @@ public static partial class AutoDutyPathReader
             case "pausepandora":
                 return Step(StepKind.Note);
             case "waitfor":
+                // Without a word for what to wait for, AutoDuty goes on right away.
+                if (first.Length > 0 && (char.IsAsciiDigit(first[0]) || first[0] == '-'))
+                    return Step(StepKind.Note);
                 return ReadWait(first) is { } wait ? new PathStep(StepKind.WaitFor) { Until = wait } : Unsupported($"It waits for \"{first}\", which isn't supported.");
+            case "selectjournalresult":
+                return Step(StepKind.AnswerReward, IsOn(first) ? "on" : "off");
+            case "jumpto":
+                return PathStep.ParsePoint(first) is null ? Unsupported() : Step(StepKind.JumpTo, first, args.Length > 1 && int.TryParse(args[1], out _) ? args[1].Trim() : "100");
+            case "camerafacing":
+                return PathStep.ParsePoint(first) is null ? Unsupported() : Step(StepKind.Face, first);
+            case "action":
+                return args.Length > 1 && first.Length > 0 && uint.TryParse(args[1], out _) ? Step(StepKind.UseAction, first, args[1].Trim()) : Unsupported();
+            case "variantvote":
+                return int.TryParse(first, out _) ? Step(StepKind.Vote, first) : Unsupported();
+            case "bluload":
+                return args.Length > 1 && byte.TryParse(args[1], out _) ? Step(StepKind.BlueSpell, IsOn(first) ? "on" : "off", args[1].Trim()) : Unsupported();
+            case "disablebmmodule":
+                return args.Length > 1 && first.Length > 0 ? Step(StepKind.BossModule, IsOn(args[1].Trim()) ? "off" : "on", first) : Unsupported();
+            case "dutyspecificcode":
+                return ReadSpecial(territory, first, args.Length > 1 ? args[1].Trim() : "") ?? Unsupported();
             case "conditionaction":
-                return ReadConditionAction(args, problems) ?? Unsupported($"The condition \"{string.Join(" & ", args)}\" isn't supported.");
+                return ReadConditionAction(territory, args, problems) ?? Unsupported($"The condition \"{string.Join(" & ", args)}\" isn't supported.");
             default:
                 return Unsupported();
         }
     }
 
+    /// <summary>What AutoDuty does in a single duty, under a number.</summary>
+    private static PathStep? ReadSpecial(uint territory, string number, string argument)
+    {
+        static PathStep Step(StepKind kind, params string[] own) => new(kind) { Args = own };
+        return (territory, number) switch
+        {
+            // Sastasha: the coral that the blood shows the color of opens the door.
+            (1036, "1") => Step(StepKind.Remember, "2000212:2000213", "2001548:2000214", "2001549:2000215"),
+            (1036, "2") => Step(StepKind.Interact, PathRunner.Remembered),
+            (1036, "3") => Step(StepKind.Interact, "2000216"),
+            // The Praetorium: the way in magitek armor.
+            (1044, "1") => Step(StepKind.Shoot, "on", "2012819"),
+            (1044, "2") => Step(StepKind.Shoot, "off"),
+            // Xelphatol: the two winds.
+            (1113, "1") => Step(StepKind.Interact, "2007400"),
+            (1113, "2") => Step(StepKind.Interact, "2007401"),
+            // Mount Rokkon: the guide who asks where to go, and the enemies that have to be fought alone.
+            (1137, "5") => Step(StepKind.Interact, "16140") with { Answer = "0" },
+            (1137, "6") => Step(StepKind.Interact, "16140") with { Answer = "1" },
+            (1137, "12") => Step(StepKind.Mark, "single", "ignore1", "ignore2", "attack1"),
+            (1137, "13") => Step(StepKind.Mark, "attack1"),
+            // The Merchant's Tale: some are healed, and some are only outlasted.
+            (1315, "1") => Step(StepKind.Tend, "19149", int.TryParse(argument, out _) ? argument : "1"),
+            (1315, "2") when uint.TryParse(argument, out _) => Step(StepKind.Outlast, argument),
+            _ => null,
+        };
+    }
+
     /// <summary>Steps such as "ObjectData;1016994;IsTargetable;false&amp;ModifyIndex;-1".</summary>
-    private static PathStep? ReadConditionAction(string[] args, List<string> problems)
+    private static PathStep? ReadConditionAction(uint territory, string[] args, List<string> problems)
     {
         var parts = args.Length == 1 ? args[0].Split('&') : args;
         if (parts.Length < 2)
@@ -158,7 +209,7 @@ public static partial class AutoDutyPathReader
         // One inside another would hide its own condition.
         if (condition is null || action[0].Equals("ConditionAction", StringComparison.OrdinalIgnoreCase))
             return null;
-        var step = Translate(action[0], action[1..], problems);
+        var step = Translate(territory, action[0], action[1..], problems);
         // The until of a wait would replace the one of the step.
         return step.Kind == StepKind.WaitFor ? null : step with { When = condition };
     }
@@ -245,6 +296,14 @@ public static partial class AutoDutyPathReader
                 return new JobCondition(Text(item, "job"));
             case "ConditionFlag" when Text(item, "flag") is { Length: > 0 } flag && !char.IsAsciiDigit(flag[0]):
                 return new FlagCondition(flag);
+            case "VariantPath" when Get(item, "pathIndices") is { ValueKind: JsonValueKind.Array } routes:
+                return new RouteCondition([.. routes.EnumerateArray().Select(x => x.GetInt32())]);
+            case "Collision" when ulong.TryParse(Text(item, "id"), out var wall):
+                return new BlockedCondition(Text(item, "type") is { Length: > 0 } kind ? kind : "CollisionBox", wall);
+            case "ToDo" when Comparisons.Parse(Text(item, "operatorValue")) is { } comparison && int.TryParse(Text(item, "count"), out var goal):
+                return new ObjectiveCondition((int)Whole(item, "index"), comparison, goal);
+            case "ActionStatus" when Whole(item, "id") is > 0 and var action:
+                return new ActionCondition(Text(item, "type"), action, Whole(item, "statusCode"));
             case "Not" when Get(item, "condition") is { ValueKind: JsonValueKind.Object } inner:
                 return ReadCondition(inner) is { } negated ? new NotCondition(negated) : null;
             case "And" or "Or" when Get(item, "conditions") is { ValueKind: JsonValueKind.Array } list:

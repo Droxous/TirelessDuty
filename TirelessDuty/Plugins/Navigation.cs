@@ -41,6 +41,7 @@ internal sealed class Navigation : IDisposable
     private readonly ICallGateSubscriber<object> stop = Gate<object>("Stop");
     private readonly ICallGateSubscriber<Vector3, bool, MovementOptions?, Task> move =
         Svc.PluginInterface.GetIpcSubscriber<Vector3, bool, MovementOptions?, Task>(Prefix + "MoveToWithOptions");
+    private readonly ICallGateSubscriber<Vector3[], bool, Task> along = Svc.PluginInterface.GetIpcSubscriber<Vector3[], bool, Task>(Prefix + "MoveAlongPath");
     private readonly ICallGateSubscriber<ulong, float, float, bool, MovementOptions?, Task> follow =
         Svc.PluginInterface.GetIpcSubscriber<ulong, float, float, bool, MovementOptions?, Task>(Prefix + "FollowObject");
 
@@ -115,6 +116,20 @@ internal sealed class Navigation : IDisposable
             return WalkState.Walking;
 
         this.Start(() => this.move.InvokeFunc(point, false, new MovementOptions()));
+        this.goal = point;
+        return this.route is null ? WalkState.Failed : WalkState.Walking;
+    }
+
+    /// <summary>In a straight line, without looking at the map.</summary>
+    public WalkState WalkStraight(Vector3 point)
+    {
+        if (IsNear(Game.Player.Position, point, 0.5f))
+            return WalkState.Arrived;
+        if (this.goal == point && this.route is { } running)
+            return running.IsCompleted ? WalkState.Failed : WalkState.Walking;
+        if (!this.IsReady)
+            return WalkState.Walking;
+        this.Start(() => this.along.InvokeFunc([point], false));
         this.goal = point;
         return this.route is null ? WalkState.Failed : WalkState.Walking;
     }

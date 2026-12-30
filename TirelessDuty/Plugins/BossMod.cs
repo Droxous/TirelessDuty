@@ -29,7 +29,10 @@ internal sealed class BossMod : IDisposable
         Svc.PluginInterface.GetIpcSubscriber<string, string, string, string, bool>(Prefix + "Presets.AddTransientStrategy");
     private readonly ICallGateSubscriber<uint, bool> hasModule = Svc.PluginInterface.GetIpcSubscriber<uint, bool>(Prefix + "HasModuleByDataId");
 
+    private readonly ICallGateSubscriber<string, bool, bool> disable = Svc.PluginInterface.GetIpcSubscriber<string, bool, bool>(Prefix + "Configuration.DisableModule");
+
     private readonly Dictionary<uint, bool> modules = [];
+    private readonly HashSet<string> disabled = [];
     private string? previous;
     private bool isOn;
     private bool isMoving;
@@ -64,6 +67,13 @@ internal sealed class BossMod : IDisposable
         Ipc.Ask(() => this.set.InvokeFunc(PresetName, Distance, "range", range), false);
     }
 
+    /// <summary>What it knows about one boss, by the name it has there. Comes back on when the duty is over.</summary>
+    public void SetModule(string name, bool on)
+    {
+        if (this.disable.HasFunction && (on ? this.disabled.Remove(name) : this.disabled.Add(name)))
+            Ipc.Ask(() => this.disable.InvokeFunc(name, !on), false);
+    }
+
     /// <summary>A path can forbid it for a while.</summary>
     public void Allow(bool on) => this.mayMove = on;
 
@@ -80,6 +90,8 @@ internal sealed class BossMod : IDisposable
     /// <summary>Gives back the preset that was on before.</summary>
     public void Stop()
     {
+        foreach (var module in this.disabled.ToList())
+            this.SetModule(module, true);
         if (!this.isOn)
             return;
         this.isOn = false;

@@ -3,6 +3,8 @@ using Dalamud.Game.ClientState.Conditions;
 using Dalamud.Game.ClientState.Objects.Enums;
 using Dalamud.Game.ClientState.Objects.Types;
 using FFXIVClientStructs.FFXIV.Client.Game;
+using FFXIVClientStructs.FFXIV.Client.Game.Event;
+using FFXIVClientStructs.FFXIV.Client.LayoutEngine;
 using TirelessDuty.Core;
 using TirelessDuty.Game;
 using TirelessDuty.Plugins;
@@ -37,6 +39,34 @@ internal sealed class World(BossMod bossMod) : IPathWorld
     public bool IsWindowOpen(string name) => GameUi.IsOpen(name);
 
     public int EnemiesWithin(float radius) => Enemies(radius).Count();
+
+    public float Health => Svc.Objects.LocalPlayer is { MaxHp: > 0 } own ? (float)own.CurrentHp / own.MaxHp : 1;
+
+    /// <summary>Comes from the list, or from the vote in the duty.</summary>
+    public int Route { get; set; }
+
+    public float HealthOf(uint baseId, int count) => Svc.Objects.OfType<ICharacter>().Where(x => x.BaseId == baseId && x.MaxHp > 0)
+        .OrderBy(x => Vector3.Distance(x.Position, Player.Position)).Take(count).Select(x => (float)x.CurrentHp / x.MaxHp).DefaultIfEmpty(1).Min();
+
+    public unsafe bool IsBlocked(string type, ulong id)
+    {
+        var layout = LayoutWorld.Instance()->ActiveLayout;
+        return Enum.TryParse<InstanceType>(type, true, out var kind) && layout != null &&
+               layout->InstancesByType.TryGetValue(kind, out var instances, false) && instances.Value != null &&
+               instances.Value->TryGetValue(id, out var wall, false) && wall.Value != null && wall.Value->IsColliderActive();
+    }
+
+    public unsafe int? Objective(int index)
+    {
+        var director = EventFramework.Instance()->GetContentDirector();
+        if (director == null)
+            return null;
+        var objectives = director->GetDirectorTodos();
+        return objectives != null && index >= 0 && index < objectives->Count ? (*objectives)[index].CurrentCount : null;
+    }
+
+    public unsafe uint ActionStatus(string type, uint id) =>
+        Enum.TryParse<ActionType>(type, true, out var kind) ? ActionManager.Instance()->GetActionStatus(kind, id) : uint.MaxValue;
 
     public unsafe WorldObject? Find(uint baseId)
     {

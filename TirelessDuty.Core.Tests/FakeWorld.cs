@@ -37,6 +37,28 @@ internal sealed class FakeWorld : IPathWorld, IPathActions
 
     public Action<FakeWorld>? OnInteract { get; set; }
 
+    public float Health { get; set; } = 1;
+
+    public int Route { get; set; }
+
+    public Dictionary<uint, float> Friends { get; } = [];
+
+    public HashSet<ulong> Walls { get; } = [];
+
+    public List<int> Objectives { get; } = [];
+
+    public Dictionary<uint, uint> Actions { get; } = [];
+
+    public bool Votes { get; set; }
+
+    public float HealthOf(uint baseId, int count) => this.Friends.GetValueOrDefault(baseId, 1);
+
+    public bool IsBlocked(string type, ulong id) => type == "CollisionBox" && this.Walls.Contains(id);
+
+    public int? Objective(int index) => index < this.Objectives.Count ? this.Objectives[index] : null;
+
+    public uint ActionStatus(string type, uint id) => this.Actions.GetValueOrDefault(id);
+
     public bool HasFlag(string name) => this.Flags.Contains(name);
 
     public int CountItem(uint itemId) => this.Items.GetValueOrDefault(itemId);
@@ -109,6 +131,41 @@ internal sealed class FakeWorld : IPathWorld, IPathActions
         this.Write($"pick {index}");
         return true;
     }
+
+    public bool AnswerReward(bool accept)
+    {
+        if (!this.Windows.Remove("JournalResult"))
+            return false;
+        this.Write($"reward {accept}");
+        return true;
+    }
+
+    public WalkState WalkStraight(Vector3 point)
+    {
+        this.Write($"straight {point.X}");
+        return this.Walks ?? WalkState.Arrived;
+    }
+
+    public void UseAction(string type, uint id) => this.Write($"action {type} {id}");
+
+    public void Face(Vector3 point) => this.Write($"face {point.X}");
+
+    public bool Vote(int option)
+    {
+        if (!this.Votes)
+            return false;
+        this.Votes = false;
+        this.Write($"vote {option}");
+        return true;
+    }
+
+    public void SetBlueSpell(int number, bool on) => this.Write($"spell {number} {on}");
+
+    public void SetBossModule(string name, bool on) => this.Write($"module {name} {on}");
+
+    public void MarkNext(string sign) => this.Write($"mark {sign}");
+
+    public void Shoot(bool on) => this.Write($"shoot {on}");
 
     /// <summary>Lets time pass in steps of 100 ms.</summary>
     public RunnerState Play(PathRunner runner, double seconds, bool mayWalk = true)

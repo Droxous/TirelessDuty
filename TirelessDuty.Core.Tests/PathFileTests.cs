@@ -101,8 +101,8 @@ public class PathFileTests
     [Fact]
     public void WhatCannotBeDoneIsAProblem()
     {
-        const string collision = """, "Conditions": [{ "$type": "AutoDuty.Data.PathActionConditionCollision, AutoDuty", "id": 1 }]""";
-        var path = Read(Action("DutySpecificCode", "\"1\""), Action("DutySpecificCode", "\"2\""), Action("MoveTo", "", collision), Action("ChatCommand", "\"/say hi\""));
+        const string weather = """, "Conditions": [{ "$type": "AutoDuty.Data.PathActionConditionWeather, AutoDuty", "id": 1 }]""";
+        var path = Read(Action("DutySpecificCode", "\"8\""), Action("DutySpecificCode", "\"9\""), Action("MoveTo", "", weather), Action("ChatCommand", "\"/say hi\""));
         Assert.False(path.IsRunnable);
         Assert.Equal(4, path.Steps.Count);
         Assert.Equal(3, path.Problems.Count);
