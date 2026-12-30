@@ -283,6 +283,7 @@ public class PathRunnerTests
     public void AFightDoesNotCountAsTakingLong()
     {
         this.world.InCombat = true;
+        this.world.Attackers = 1;
         Assert.Equal(RunnerState.Running, this.world.Play(Run(Move(1)), 1000));
     }
 

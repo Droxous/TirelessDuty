@@ -44,6 +44,9 @@ public interface IPathActions
 
     void SendCommand(string command);
 
+    /// <summary>Goes on in a dialogue, if there is one.</summary>
+    void AdvanceTalk();
+
     /// <summary>Returns false while the question isn't there.</summary>
     bool AnswerYesNo(bool yes);
 
@@ -89,6 +92,17 @@ public sealed class PathRunner(PathCursor cursor, IPathPace? pace = null, PathNo
 
     private static readonly TimeSpan StepLimit = TimeSpan.FromMinutes(5);
     private static readonly TimeSpan ShortcutLimit = TimeSpan.FromSeconds(25);
+    /// <summary>The shortcut takes a moment to show up.</summary>
+    private static readonly TimeSpan ShortcutShows = TimeSpan.FromSeconds(5);
+
+    /// <summary>The fight that a path waits for may be over already.</summary>
+    private static readonly TimeSpan FightLimit = TimeSpan.FromSeconds(10);
+
+    /// <summary>In a fight without anyone to hit it walks on after this.</summary>
+    private static readonly TimeSpan NobodyLimit = TimeSpan.FromSeconds(60);
+
+    /// <summary>A cutscene may put the character somewhere else, which says nothing about the way.</summary>
+    private static readonly TimeSpan CutsceneCounts = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan WalkPause = TimeSpan.FromSeconds(2);
     private static readonly TimeSpan CalmAfterBoss = TimeSpan.FromSeconds(3);
     private static readonly TimeSpan NoBoss = TimeSpan.FromSeconds(10);
@@ -104,6 +118,9 @@ public sealed class PathRunner(PathCursor cursor, IPathPace? pace = null, PathNo
     private const float Stand = 1;
     private const int WalkTries = 4;
 
+    /// <summary>What the game calls it when something throws the character through the air.</summary>
+    private const string ForcedJump = "Jumping61";
+
     /// <summary>The game's code for an action that isn't learned.</summary>
     private const uint NotLearned = 573;
 
@@ -116,6 +133,18 @@ public sealed class PathRunner(PathCursor cursor, IPathPace? pace = null, PathNo
     /// <summary>Before a place that was too dangerous the character rests until it has as much health.</summary>
     private const float Rested = 0.9f;
     private const float Close = 1;
+
+    /// <summary>Where a lift or a barrier waits, being close isn't enough.</summary>
+    private const float Exactly = 0.3f;
+
+    /// <summary>When the next place is this far away, something has to take the character there.</summary>
+    private const float FarApart = 80;
+
+    /// <summary>A straight walk can end above or below its place.</summary>
+    private const float Beside = 3;
+
+    /// <summary>After this many tries a straight walk looks at the map after all.</summary>
+    private const int StraightTries = 2;
 
     private const float HealthToPull = 0.6f;
     private const int StepsBeforeBoss = 2;
@@ -143,6 +172,14 @@ public sealed class PathRunner(PathCursor cursor, IPathPace? pace = null, PathNo
     private bool acted;
     private Vector3? diedAt;
     private TimeSpan? shortcut;
+    private bool sawShortcut;
+    private Vector3 lastPlace;
+
+    /// <summary>Where it was when the game took it somewhere else.</summary>
+    private Vector3? takenFrom;
+    private bool setOut;
+    private DateTime cutsceneAt;
+    private TimeSpan nobody;
     private uint remembered;
     private int marks;
     private readonly BossLoot loot = new(CalmAfterBoss, cursor.Style.LootPatience);
@@ -202,6 +239,7 @@ public sealed class PathRunner(PathCursor cursor, IPathPace? pace = null, PathNo
         if (this.WasDead(world, actions))
             return RunnerState.Running;
 
+        this.WatchPlace(now, world);
         this.loot.Observe(cursor.Style.Loot && world.InCombat && world.InBossFight);
         this.Step = this.begun == cursor.Index && !cursor.IsDone ? cursor.Path.Steps[cursor.Index] : cursor.Arrive(world);
         if (pace is not null && !this.started)
@@ -241,16 +279,25 @@ public sealed class PathRunner(PathCursor cursor, IPathPace? pace = null, PathNo
         if (this.shortcut is { } used)
         {
             this.shortcut = used + passed;
-            if (used < ShortcutLimit && !world.InCombat && (!world.IsReady || actions.Interact(Shortcuts)))
-                return RunnerState.Running;
+            if (used < ShortcutLimit && !world.InCombat)
+            {
+                actions.AnswerYesNo(true);
+                if (!world.IsReady)
+                    return RunnerState.Running;
+                var isThere = actions.Interact(Shortcuts);
+                this.sawShortcut |= isThere;
+                if (isThere || !this.sawShortcut && used < ShortcutShows)
+                    return RunnerState.Running;
+            }
+
             this.shortcut = null;
         }
 
         if (step.While?.Holds(world) == false)
             return this.Next(actions);
 
-        if (world.InCombat && this.stopsForCombat && !this.PullsMore(step, world) && step.Kind is not (StepKind.Boss or StepKind.WaitFor or StepKind.StopForCombat or
-                StepKind.Rotation or StepKind.Dodging or StepKind.Command or StepKind.Attack or StepKind.Target or StepKind.Outlast or StepKind.Shoot))
+        var hasNobody = this.HasNobody(step, world, passed);
+        if (world.InCombat && this.stopsForCombat && !hasNobody && !this.PullsMore(step, world) && !this.WorksInCombat(step))
         {
             this.Release(actions);
             this.walkFailures = 0;
@@ -324,6 +371,13 @@ public sealed class PathRunner(PathCursor cursor, IPathPace? pace = null, PathNo
         return this.Next(actions);
     }
 
+    /// <summary>To be told when a loading screen begins.</summary>
+    public void Loads(DateTime now)
+    {
+        if (this.setOut && !this.walked && this.diedAt is null && now - this.cutsceneAt > CutsceneCounts)
+            this.takenFrom ??= this.lastPlace;
+    }
+
     /// <summary>Starts at the step closest to a character who is already inside.</summary>
     public void StartNear(Vector3 position)
     {
@@ -393,7 +447,42 @@ public sealed class PathRunner(PathCursor cursor, IPathPace? pace = null, PathNo
         this.loot.Forget();
         this.Reset(actions);
         this.shortcut = TimeSpan.Zero;
+        this.sawShortcut = false;
         return true;
+    }
+
+    private void WatchPlace(DateTime now, IPathWorld world)
+    {
+        if (!world.IsReady && (world.HasFlag("OccupiedInCutSceneEvent") || world.HasFlag("WatchingCutscene") || world.HasFlag("WatchingCutscene78")))
+            this.cutsceneAt = now;
+        if (this.setOut && world.HasFlag(ForcedJump))
+            this.Loads(now);
+        else if (this.takenFrom is null && world.IsReady)
+            this.lastPlace = world.Position;
+    }
+
+    /// <summary>A barrier, a lift or a jump took the character on before it reached the place, which now lies behind.</summary>
+    private bool WasTakenOn(Vector3 at, IPathWorld world)
+    {
+        if (this.takenFrom is not { } from || world.HasFlag(ForcedJump))
+            return false;
+        this.takenFrom = null;
+        var left = Vector3.Distance(world.Position, at);
+        return left >= Vector3.Distance(from, at) || this.NextPlace() is { } next && Vector3.Distance(world.Position, next) < left;
+    }
+
+    private Vector3? NextPlace() => cursor.Path.Steps.Skip(cursor.Index + 1).FirstOrDefault(x => x.At is not null)?.At;
+
+    /// <summary>Some steps don't wait for the end of a fight once the character is at their place.</summary>
+    private bool WorksInCombat(PathStep step) => step.Kind == StepKind.Boss || (this.walked || step.At is null) &&
+        step.Kind is StepKind.WaitFor or StepKind.StopForCombat or StepKind.Rotation or StepKind.Dodging or StepKind.Command or StepKind.Attack or
+            StepKind.Target or StepKind.Outlast or StepKind.Shoot;
+
+    /// <summary>The fight goes on without anyone who can be hit, for example because they stayed behind.</summary>
+    private bool HasNobody(PathStep step, IPathWorld world, TimeSpan passed)
+    {
+        this.nobody = !world.InCombat ? TimeSpan.Zero : world.Attackers == 0 && !world.InBossFight ? this.nobody + passed : TimeSpan.Zero;
+        return this.nobody >= NobodyLimit && step.Kind == StepKind.Move;
     }
 
     private RunnerState? Walk(DateTime now, PathStep step, IPathWorld world, IPathActions actions, bool mayWalk)
@@ -412,10 +501,25 @@ public sealed class PathRunner(PathCursor cursor, IPathPace? pace = null, PathNo
             return RunnerState.Running;
         }
 
+        if (step.Kind == StepKind.Move && this.WasTakenOn(at, world))
+        {
+            actions.StopWalking();
+            this.walked = true;
+            this.walkFailures = 0;
+            this.GotOn();
+            return null;
+        }
+
         if (now < this.walkAgain)
             return RunnerState.Running;
 
-        var state = actions.WalkTo(at, this.detours.GetValueOrDefault(cursor.Index) == Detour.Near ? Near : step.Kind is StepKind.Interact or StepKind.Treasure ? 2 : Close);
+        this.setOut = true;
+        var detour = this.detours.GetValueOrDefault(cursor.Index);
+        var isStraight = step.IsStraight && detour == Detour.None && this.walkFailures < StraightTries;
+        var state = isStraight ? actions.WalkStraight(at) : actions.WalkTo(at, detour == Detour.Near ? Near : this.Within(step, at));
+        // Nothing more comes after the end of the line, even when it is a little above or below.
+        if (isStraight && state == WalkState.Failed && Vector2.Distance(new Vector2(world.Position.X, world.Position.Z), new Vector2(at.X, at.Z)) <= Beside)
+            state = WalkState.Arrived;
         if (state == WalkState.Walking && this.StandsStill(now, world.Position, actions.IsSearching))
         {
             actions.StopWalking();
@@ -436,6 +540,13 @@ public sealed class PathRunner(PathCursor cursor, IPathPace? pace = null, PathNo
                 return RunnerState.Running;
         }
     }
+
+    private float Within(PathStep step, Vector3 at) => step.Kind switch
+    {
+        StepKind.Interact or StepKind.Treasure => 2,
+        StepKind.Move when this.NextPlace() is { } next && Vector3.Distance(at, next) > FarApart => Exactly,
+        _ => Close,
+    };
 
     private bool StandsStill(DateTime now, Vector3 position, bool isSearching)
     {
@@ -546,7 +657,7 @@ public sealed class PathRunner(PathCursor cursor, IPathPace? pace = null, PathNo
                 return this.acting >= TimeSpan.FromMilliseconds(step.Number(0));
 
             case StepKind.WaitFor:
-                return step.Until?.Holds(world) != false;
+                return step.Until?.Holds(world) != false || step.Until is CombatCondition && this.acting >= FightLimit;
 
             case StepKind.StopForCombat:
                 this.stopsForCombat = step.IsOn;
@@ -723,6 +834,7 @@ public sealed class PathRunner(PathCursor cursor, IPathPace? pace = null, PathNo
         {
             // A cast, a talk, a cutscene or a loading screen: it worked. Only a question still has to be answered.
             this.busy |= this.touched;
+            actions.AdvanceTalk();
             if (int.TryParse(step.Answer, out var option))
                 actions.PickOption(option);
             else
@@ -815,7 +927,8 @@ public sealed class PathRunner(PathCursor cursor, IPathPace? pace = null, PathNo
         if (this.forward)
             this.Release(actions);
         this.spent = this.acting = this.calm = this.rested = TimeSpan.Zero;
-        this.stoodAt = null;
+        this.stoodAt = this.takenFrom = null;
+        this.setOut = false;
         this.walked = this.sawBoss = this.busy = this.touched = this.wasHit = this.acted = this.started = false;
         this.usedAgain = 0;
         this.begun = null;

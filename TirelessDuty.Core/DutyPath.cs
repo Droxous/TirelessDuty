@@ -109,6 +109,11 @@ public sealed record PathStep(StepKind Kind)
 
     public bool IsOn => this.Arg(0) is { } arg && (arg.Equals("on", StringComparison.OrdinalIgnoreCase) || arg.Equals("true", StringComparison.OrdinalIgnoreCase));
 
+    /// <summary>For a walk without the map, for example over an edge or into a lift.</summary>
+    public const string Straight = "straight";
+
+    public bool IsStraight => this.Kind == StepKind.Move && this.Arg(0) == Straight;
+
     /// <summary>"1.5, 2, -3" as a point, or null.</summary>
     public static Vector3? ParsePoint(string? text)
     {
