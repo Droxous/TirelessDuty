@@ -23,11 +23,16 @@ internal interface IDriver
 }
 
 /// <summary>Leads along a path.</summary>
-internal sealed class PathDriver(PathRunner runner, DutyPath path, World world, Character character, bool waits) : IDriver
+/// <param name="waits">Whether it looks after others who come along.</param>
+/// <param name="withStrangers">Whether these are players who heal and need mana.</param>
+/// <param name="pullsMore">Whether it may pull more as long as the healer copes.</param>
+internal sealed class PathDriver(PathRunner runner, DutyPath path, World world, Character character, bool waits, bool withStrangers, bool pullsMore) : IDriver
 {
     private static readonly TimeSpan EndLimit = TimeSpan.FromMinutes(3);
 
     private readonly PartyPacer pacer = new();
+    private readonly PartyRest rest = new();
+    private readonly PullSize pull = new();
     private DateTime? endedAt;
 
     /// <summary>The next places to walk to.</summary>
@@ -42,12 +47,20 @@ internal sealed class PathDriver(PathRunner runner, DutyPath path, World world, 
     public void Update()
     {
         character.KeepShooting();
-        var mayWalk = !waits || this.pacer.MayWalk(DateTime.UtcNow, Player.Position, Player.Companions());
+        var party = waits ? Player.Companions() : [];
+        var resting = withStrangers ? this.rest.FindReason(DateTime.UtcNow, Player.InCombat, world.Health, party) : null;
+        if (withStrangers && pullsMore)
+        {
+            this.pull.Observe(Player.InCombat, world.InBossFight, world.Health, party);
+            runner.PullsUntil = this.pull.MostEnemies;
+        }
+
+        var mayWalk = resting is null && (!waits || this.pacer.MayWalk(DateTime.UtcNow, Player.Position, party));
         var state = runner.Update(DateTime.UtcNow, world, character, mayWalk);
         this.endedAt = state != RunnerState.Done || Player.InCombat ? null : this.endedAt ?? DateTime.UtcNow;
         this.Status = state == RunnerState.Done ? "At the end of the path" :
-            !mayWalk ? "Waiting for the party" :
-            $"Step {runner.Index + 1} of {path.Steps.Count}: {Describe(runner.Step)}";
+            resting ?? (!mayWalk ? "Waiting for the party" :
+            $"Step {runner.Index + 1} of {path.Steps.Count}: {Describe(runner.Step)}");
     }
 
     public void Skip() => runner.Skip(character);
@@ -73,6 +86,9 @@ internal sealed class PathDriver(PathRunner runner, DutyPath path, World world, 
 internal sealed class FollowDriver(Navigation navigation, BossMod bossMod, Character character, Configuration config) : IDriver
 {
     private const float Leash = 25;
+
+    /// <summary>Heals reach farther, but the tank keeps moving.</summary>
+    private const float HealerLeash = 15;
     private const float Vanished = 50;
 
     private ulong leader;
@@ -105,7 +121,7 @@ internal sealed class FollowDriver(Navigation navigation, BossMod bossMod, Chara
         this.lastSeen = companion.Position;
 
         var distance = Vector3.Distance(companion.Position, Player.Position);
-        if (Player.InCombat && bossMod.IsAvailable && distance < Leash)
+        if (Player.InCombat && bossMod.IsAvailable && distance < (Player.Role == JobRole.Healer ? HealerLeash : Leash))
         {
             navigation.Stop();
             this.Status = "Fighting";

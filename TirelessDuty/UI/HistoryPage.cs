@@ -25,6 +25,8 @@ internal sealed class HistoryPage(App app, Widgets ui)
     private List<(string Name, RunTotals Totals)> byDuty = [];
     private List<RunRecord> matching = [];
     private bool showsDuties;
+    private bool showsWaits;
+    private List<(string Name, WaitTime Time)> waits = [];
 
     public static string JobName(uint job) => Svc.Data.GetExcelSheet<ClassJob>().GetRowOrDefault(job)?.Abbreviation.ExtractText() ?? "";
 
@@ -60,16 +62,58 @@ internal sealed class HistoryPage(App app, Widgets ui)
             ImGui.SetClipboardText(RunTable.Write(this.matching));
         ui.Tooltip("Everything that is shown here, for Excel and the like. Save it as a .csv file, or paste it.");
 
-        if (ui.Chip("Each run", null, !this.showsDuties, Theme.Accent))
-            this.showsDuties = false;
+        if (ui.Chip("Each run", null, !this.showsDuties && !this.showsWaits, Theme.Accent))
+            (this.showsDuties, this.showsWaits) = (false, false);
         ImGui.SameLine();
         if (ui.Chip("Each duty", null, this.showsDuties, Theme.Accent))
-            this.showsDuties = true;
-        if (this.showsDuties && this.shown.Count > 0)
+            (this.showsDuties, this.showsWaits) = (true, false);
+        ImGui.SameLine();
+        if (ui.Chip("Queues", null, this.showsWaits, Theme.Accent))
+            (this.showsDuties, this.showsWaits) = (false, true);
+        ui.Tooltip("How long you waited, by role and time of the day. It takes three runs before something shows up.");
+        if (this.showsWaits)
+            this.DrawWaits();
+        else if (this.showsDuties && this.shown.Count > 0)
             this.DrawDuties();
         else
             this.DrawTable();
     }
+
+    private void DrawWaits()
+    {
+        if (this.waits.Count == 0)
+        {
+            ui.Empty(FontAwesomeIcon.Hourglass, "Nothing here yet", "Once you queued three times for the same duty or roulette at about the same time of the day, it shows how long that takes.");
+            return;
+        }
+
+        using var table = ImRaii.Table("waits", 5, ImGuiTableFlags.RowBg | ImGuiTableFlags.ScrollY | ImGuiTableFlags.SizingFixedFit, ImGui.GetContentRegionAvail());
+        if (!table)
+            return;
+        ImGui.TableSetupScrollFreeze(0, 1);
+        ImGui.TableSetupColumn("Duty", ImGuiTableColumnFlags.WidthStretch);
+        ImGui.TableSetupColumn("As");
+        ImGui.TableSetupColumn("At");
+        ImGui.TableSetupColumn("Average");
+        ImGui.TableSetupColumn("Runs");
+        ImGui.TableHeadersRow();
+        foreach (var (name, time) in this.waits)
+        {
+            ImGui.TableNextRow();
+            Cell(name, Theme.Text);
+            Cell(RoleName(time.Role), Theme.Muted);
+            Cell($"{time.From} to {time.To} o'clock", Theme.Muted);
+            Cell(Format(time.Average), Theme.Text);
+            Cell(time.Runs.ToString(), Theme.Muted);
+        }
+    }
+
+    public static string RoleName(JobRole role) => role switch
+    {
+        JobRole.Tank => "Tank",
+        JobRole.Healer => "Healer",
+        _ => "Damage",
+    };
 
     private void DrawDuties()
     {
@@ -150,6 +194,12 @@ internal sealed class HistoryPage(App app, Widgets ui)
         this.matching = app.History.Runs.Where(this.filter.Matches).ToList();
         this.totals = RunTotals.Of(this.matching);
         this.byDuty = RunTotals.ByDuty(this.matching);
+        this.waits =
+        [
+            .. this.matching.Where(x => x.Mode == EntryMode.Matched).Select(x => (IsRoulette: x.Roulette > 0, Id: x.Roulette > 0 ? x.Roulette : x.Duty)).Distinct()
+                .SelectMany(x => WaitTimes.Of(this.matching, x.IsRoulette, x.Id, TimeZoneInfo.Local)
+                    .Select(y => ((x.IsRoulette ? app.Catalog.Roulette(x.Id)?.Name : app.Catalog.Duty(x.Id)?.Name) ?? "", y))),
+        ];
         this.shown = [.. this.matching.AsEnumerable().Reverse().Take(Most)];
     }
 

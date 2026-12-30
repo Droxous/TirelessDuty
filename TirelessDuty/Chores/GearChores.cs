@@ -96,6 +96,8 @@ internal sealed class MateriaChore(Errands errands) : Chore
 
     public override string Description => "From gear that is fully bonded. You keep the gear.";
 
+    public override bool WorksInQueue => true;
+
     public override string? FindProblem() => Catalog.IsQuestDone(UnlockQuest) ? null : "Extracting materia isn't unlocked yet.";
 
     public override bool IsNeeded() => Bags.CountBonded() > 0 && Player.FreeSlots > 0;

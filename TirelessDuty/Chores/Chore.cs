@@ -19,6 +19,9 @@ internal abstract class Chore
     /// <summary>Whether the player is logged out for a while.</summary>
     public virtual bool ChangesCharacter => false;
 
+    /// <summary>Whether it can be done in the queue for a duty, and stopped at any moment.</summary>
+    public virtual bool WorksInQueue => false;
+
     /// <summary>Whether there is anything to do. Asked again right before it starts.</summary>
     public abstract bool IsNeeded();
 

@@ -57,6 +57,7 @@ internal sealed class Session : IDisposable
 
     private static readonly TimeSpan StartLimit = TimeSpan.FromSeconds(90);
     private static readonly TimeSpan LeaveLimit = TimeSpan.FromMinutes(2);
+    private static readonly TimeSpan WorthWaiting = TimeSpan.FromSeconds(20);
     private static readonly TimeSpan DangerLimit = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan RecoveryLimit = TimeSpan.FromSeconds(120);
     private static readonly TimeSpan RollLimit = TimeSpan.FromSeconds(60);
@@ -160,6 +161,15 @@ internal sealed class Session : IDisposable
     private Dictionary<uint, int> bagsBefore = [];
     private readonly HashSet<(uint Job, uint Duty)> gearTried = [];
     private (int Have, int Most) tomestonesBefore;
+
+    /// <summary>The places on the list of everything that was asked for at once, the current one first.</summary>
+    private IReadOnlyList<int> together = [];
+
+    /// <summary>The game didn't take several at once, so it isn't tried again.</summary>
+    private bool oneByOne;
+    private int queuedWith;
+    private DateTime? waitingSince;
+    private DateTime wearAgain;
 
     public Session(Configuration config, Catalog catalog, PathLibrary paths, Navigation navigation, BossMod bossMod, Rotation rotation, RunHistory history, Messenger messenger, Learned learned)
     {
@@ -497,6 +507,7 @@ internal sealed class Session : IDisposable
         this.ownFavorites = this.config.Crucible.List;
         this.wasTold = false;
         this.gearTried.Clear();
+        this.oneByOne = false;
         this.Reached = Milestones.None;
         this.TimesStuck = this.Defeats = 0;
         this.StartedAt = DateTime.Now;
@@ -572,6 +583,11 @@ internal sealed class Session : IDisposable
         }
 
         this.entry = next;
+        this.queuedWith = Gearsets.Current;
+        this.waitingSince = null;
+        this.together = this.config.QueueTogether && !this.oneByOne && !this.options.IsMember && this.Team.Role == TeamRole.Alone
+            ? this.plan.Together(this.Facts(), x => this.catalog.Duty(x.Id) is { IsHighEnd: false } && this.catalog.FindProblem(x) is null)
+            : [];
         this.submitted = false;
         this.queue = new QueueMachine(new QueueOptions
         {
@@ -584,7 +600,7 @@ internal sealed class Session : IDisposable
         if (this.Team.Role == TeamRole.Leader)
             this.Team.Enter(next);
         this.queuedAt = DateTime.UtcNow;
-        this.Write($"Queueing for {this.catalog.Name(next)}");
+        this.Write($"Queueing for {string.Join(" or ", this.Others().Select(x => this.catalog.Name(x)).Prepend(this.catalog.Name(next)))}");
         this.Go(Stage.Queueing);
     }
 
@@ -784,8 +800,85 @@ internal sealed class Session : IDisposable
         this.messenger.Send(reason);
     }
 
+    /// <summary>What was asked for along with the entry whose turn it is.</summary>
+    private IEnumerable<PlanEntry> Others() => this.together.Skip(1).Select(x => this.plan!.Entries[x]);
+
+    /// <summary>Chores and crafting in the queue. They end when the duty is ready.</summary>
+    private void WaitUsefully()
+    {
+        if (DutyFinder.State is not (ClientQueue.Queued or ClientQueue.Pending) || this.entry!.Mode != EntryMode.Matched || this.options.IsMember)
+        {
+            if (DutyFinder.State is ClientQueue.Ready or ClientQueue.Accepted or ClientQueue.InContent)
+                this.EndWaiting();
+            return;
+        }
+
+        if (this.waitingSince is null)
+        {
+            this.waitingSince = DateTime.UtcNow;
+            this.chores = this.options.Bare ? [] : this.ChoreBook.Due(ChoreTime.Waiting, 0);
+        }
+
+        // A queue that is over at once isn't worth it.
+        if (DateTime.UtcNow - this.waitingSince < WorthWaiting)
+            return;
+        if (this.work is { } current)
+        {
+            if (!current.Update(this.Clock))
+                return;
+            if (current.Problem is { } problem)
+                this.Write($"{this.chore!.Title}: {problem}", true);
+            (this.work, this.chore) = (null, null);
+        }
+
+        if (Player.IsLoading || !Player.IsReady || !this.chores.TryDequeue(out var next) || !next.WorksInQueue || next.FindProblem() is not null || !next.IsNeeded())
+            return;
+        this.chore = next;
+        this.work = new Routine(next.Run());
+        this.Write($"While waiting: {next.Title}");
+    }
+
+    /// <summary>When someone declines, it starts over in the queue.</summary>
+    private void EndWaiting()
+    {
+        this.chores = [];
+        this.waitingSince = null;
+        if (this.work is null)
+            return;
+        this.work.Dispose();
+        (this.work, this.chore) = (null, null);
+        this.navigation.Stop();
+    }
+
+    /// <summary>Whether nothing is in the way of the duty. Puts the job back on that was queued with.</summary>
+    private bool IsReadyToGo()
+    {
+        if (DutyFinder.State != ClientQueue.Ready || this.queuedWith == 0 || Gearsets.IsWorn(this.queuedWith))
+            return true;
+        if (Player.IsReady && DateTime.UtcNow >= this.wearAgain)
+        {
+            this.wearAgain = DateTime.UtcNow.AddSeconds(2);
+            Gearsets.Wear(this.queuedWith);
+        }
+
+        return false;
+    }
+
+    /// <summary>With several duties the one that came up is only known inside.</summary>
+    private void TakeWhatCameUp()
+    {
+        if (this.together.Count < 2)
+            return;
+        foreach (var index in this.together.Skip(1).Where(x => this.plan!.Entries[x].Id == Player.CurrentDuty))
+        {
+            this.plan!.Play(index);
+            this.entry = this.plan.Entries[index];
+        }
+    }
+
     private void Queue()
     {
+        this.WaitUsefully();
         if (this.entering is { IsDone: false } way)
             way.Update(this.Clock);
 
@@ -797,7 +890,8 @@ internal sealed class Session : IDisposable
             IsLoading = Player.IsLoading,
             CanQueue = Player.IsReady && !Player.InCombat,
             PenaltyMinutes = this.entry!.Mode == EntryMode.Matched ? DutyFinder.PenaltyMinutes : 0,
-            PopProblem = DutyFinder.FindPopProblem(this.entry),
+            PopProblem = DutyFinder.FindPopProblem(this.entry, [.. this.Others().Select(x => x.Id)]),
+            CanAccept = this.IsReadyToGo(),
             IsRegistering = this.entering is { IsDone: false },
             RegisterProblem = this.entering?.Problem,
         });
@@ -809,7 +903,7 @@ internal sealed class Session : IDisposable
                 if (Entrances.Has(this.entry.Mode))
                     this.entering = new Routine(this.entrances.Enter(this.entry, this.catalog.Duty(this.entry.Id)!));
                 else
-                    this.finder.Submit(this.entry);
+                    this.finder.Submit(this.entry, [.. this.Others().Select(x => x.Id)]);
                 break;
             case QueueCommand.Accept:
                 DutyFinder.Accept();
@@ -821,10 +915,14 @@ internal sealed class Session : IDisposable
 
         var details = DutyFinder.Describe();
         this.Status = details.Length > 0 ? $"{this.queue.Status}. {details}" : this.queue.Status;
+        if (this.chore is { } busy)
+            this.Status += $". Meanwhile: {busy.Status}";
         switch (this.queue.Outcome)
         {
             case QueueOutcome.Entered:
                 this.Reached |= Milestones.Queued;
+                this.EndWaiting();
+                this.TakeWhatCameUp();
                 this.finder.Finish();
                 this.EndEntering();
                 if (this.options.OnlyQueue)
@@ -839,15 +937,24 @@ internal sealed class Session : IDisposable
                 this.Stop(this.queue.Problem!);
                 break;
             case QueueOutcome.Failed:
+                this.EndWaiting();
                 this.finder.Finish();
                 this.EndEntering();
+                if (this.together.Count > 1 && this.queue.WasRefused)
+                {
+                    this.oneByOne = true;
+                    this.Write("The game didn't take several duties at once, so they are asked for one by one", true);
+                    this.Go(Stage.Preparing);
+                    break;
+                }
+
                 // The others still wait for it.
                 this.Team.Send(TeamTopic.Leave);
                 // Leveling with all jobs goes on with the others.
                 if (this.plan!.Current is { AllJobs: true } all)
                     this.Refuse(all with { Gearset = Gearsets.Current }, this.queue.Problem!);
                 else
-                    this.Skip(this.entry, this.queue.Problem!);
+                    this.Skip(this.entry, this.queue.Problem!, this.together);
                 this.Go(Stage.Preparing);
                 break;
         }
@@ -1023,7 +1130,7 @@ internal sealed class Session : IDisposable
                     runner.StartAt(first);
                 else if (Svc.DutyState.IsDutyStarted)
                     runner.StartNear(Player.Position);
-                this.driver = new PathDriver(runner, path.Path, this.world, this.character, !this.options.IsMember);
+                this.driver = new PathDriver(runner, path.Path, this.world, this.character, !this.options.IsMember, this.mode == EntryMode.Matched, this.config.PullByHealer);
                 this.Write($"Using the path {path.Path.Name}");
                 break;
             case DriveMode.Follow:
@@ -1384,9 +1491,10 @@ internal sealed class Session : IDisposable
         this.entrances.ForgetScions();
     }
 
-    private void Skip(PlanEntry refused, string problem)
+    /// <param name="along">The places on the list of everything that was asked for together.</param>
+    private void Skip(PlanEntry refused, string problem, IReadOnlyList<int>? along = null)
     {
-        this.plan!.Skip();
+        this.plan!.Skip(along ?? []);
         this.lastProblem = problem;
         this.Write($"Left out {this.catalog.Name(refused)}: {problem}", true);
     }

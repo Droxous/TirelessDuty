@@ -208,6 +208,15 @@ public sealed class Configuration : IPluginConfiguration
     /// <summary>Deaths after which a duty without other players is given up.</summary>
     public int MostDeaths { get; set; } = 5;
 
+    /// <summary>Asks the Duty Finder for several duties of the list at once.</summary>
+    public bool QueueTogether { get; set; } = true;
+
+    /// <summary>As the tank of a real party: pulls more while the healer copes.</summary>
+    public bool PullByHealer { get; set; }
+
+    /// <summary>The list of Artisan to work on. Zero for none.</summary>
+    public int CraftList { get; set; }
+
     /// <summary>Plays what gave the most experience per hour so far, and not just what the level says.</summary>
     public bool LevelFastest { get; set; } = true;
 

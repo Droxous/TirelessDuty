@@ -195,6 +195,8 @@ internal sealed class DiscardChore(Errands errands, AutoRetainer retainer) : Cho
 
     public override string Description => "What is on AutoRetainer's discard list. It can't be brought back.";
 
+    public override bool WorksInQueue => true;
+
     public override string? FindProblem() => AutoRetainer.IsAvailable ? null : "AutoRetainer isn't installed.";
 
     public override bool IsNeeded() => true;

@@ -26,6 +26,8 @@ internal sealed class RepairChore(Configuration config, Errands errands) : Chore
 
     public override string Description => "With Dark Matter, or at the nearest mender.";
 
+    public override bool WorksInQueue => true;
+
     public override bool IsNeeded() => Player.WorstGear() < config.RepairBelow;
 
     public override IEnumerable<Step> Run()

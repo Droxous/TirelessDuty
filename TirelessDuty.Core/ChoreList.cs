@@ -23,6 +23,9 @@ public enum ChoreKind
 
     /// <summary>The last one, so that its time isn't spent on the others.</summary>
     Eat,
+
+    /// <summary>Lets Artisan work on a list.</summary>
+    Craft,
 }
 
 [Flags]
@@ -38,6 +41,9 @@ public enum ChoreTime
 
     /// <summary>Once, when nothing follows anymore.</summary>
     After = 4,
+
+    /// <summary>In the queue for a duty with other players. Only some can be done there.</summary>
+    Waiting = 8,
 }
 
 public sealed class ChoreSetting

@@ -50,7 +50,8 @@ internal sealed unsafe class DutyFinder : IDisposable
 
     private static ContentsFinderQueueInfo* Info => ContentsFinder.Instance()->GetQueueInfo();
 
-    public void Submit(PlanEntry entry)
+    /// <param name="others">More duties to ask for along with it. Whichever comes up first is played.</param>
+    public void Submit(PlanEntry entry, IReadOnlyList<uint> others)
     {
         switch (entry)
         {
@@ -64,8 +65,9 @@ internal sealed unsafe class DutyFinder : IDisposable
                 break;
             default:
                 this.Apply(new Settings { Unrestricted = entry.Mode == EntryMode.Unrestricted });
-                var id = entry.Id;
-                Info->QueueDuties(&id, 1);
+                uint[] ids = [entry.Id, .. others];
+                fixed (uint* first = ids)
+                    Info->QueueDuties(first, ids.Length);
                 break;
         }
     }
@@ -106,13 +108,13 @@ internal sealed unsafe class DutyFinder : IDisposable
     public static void Withdraw() => Info->CancelQueue();
 
     /// <summary>Compares what is ready with what was asked for. Null when it is right or can't be told.</summary>
-    public static string? FindPopProblem(PlanEntry entry)
+    public static string? FindPopProblem(PlanEntry entry, IReadOnlyList<uint> others)
     {
         if (entry.Mode is not (EntryMode.Matched or EntryMode.Unrestricted) || Info->QueueState != ContentsFinderQueueState.Ready)
             return null;
 
         var popped = Info->PoppedQueueEntry;
-        if (popped.ContentType == ContentsType.Regular && !entry.IsRoulette && popped.Id != 0 && popped.Id != entry.Id)
+        if (popped.ContentType == ContentsType.Regular && !entry.IsRoulette && popped.Id != 0 && popped.Id != entry.Id && !others.Contains(popped.Id))
             return "Another duty came up than the one that was asked for, so it wasn't accepted.";
         if (Info->PoppedContentIsUnrestrictedParty != (entry.Mode == EntryMode.Unrestricted))
         {

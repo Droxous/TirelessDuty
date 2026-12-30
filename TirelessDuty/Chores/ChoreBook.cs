@@ -14,6 +14,7 @@ internal sealed class ChoreBook
     public ChoreBook(Configuration config, Errands errands, Navigation navigation)
     {
         this.config = config;
+        this.Crafts = new CraftChore(config, new Artisan(), errands);
         var retainer = new AutoRetainer();
         this.chores = new Dictionary<ChoreKind, Chore>
         {
@@ -35,10 +36,13 @@ internal sealed class ChoreBook
             [ChoreKind.Wait] = new WaitChore(config),
             [ChoreKind.Home] = new HomeChore(config, errands),
             [ChoreKind.Eat] = new EatChore(config, errands),
+            [ChoreKind.Craft] = this.Crafts,
         };
     }
 
     public GlamourLog Glamour { get; } = new();
+
+    public CraftChore Crafts { get; }
 
     public Chore this[ChoreKind kind] => this.chores[kind];
 

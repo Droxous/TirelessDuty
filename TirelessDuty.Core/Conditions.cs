@@ -15,6 +15,9 @@ public interface IPathWorld
     /// <summary>One of the enemies in the current fight is a boss.</summary>
     bool InBossFight { get; }
 
+    /// <summary>How many enemies are in the fight.</summary>
+    int Attackers { get; }
+
     bool IsDead { get; }
 
     /// <summary>The character can act: no loading screen, cutscene, cast or dialogue.</summary>

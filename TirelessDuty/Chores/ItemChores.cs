@@ -50,6 +50,8 @@ internal sealed class CofferChore(Configuration config, Errands errands) : UseIt
 
     public override string Description => "Those in your bags. Some give gear for the job you wear.";
 
+    public override bool WorksInQueue => config.CofferGearset == 0;
+
     public static bool IsCoffer(Item item) => item.ItemUICategory.RowId == Miscellany && Opens.Contains(item.ItemAction.RowId);
 
     public override IEnumerable<Step> Run()
@@ -74,6 +76,8 @@ internal sealed class UseCardsChore(Errands errands) : UseItemsChore(errands)
     public override string Title => "Register Triple Triad cards";
 
     public override string Description => "Those that you don't have yet.";
+
+    public override bool WorksInQueue => true;
 
     protected override unsafe bool Takes(BagItem item) =>
         item.Data.ItemUICategory.RowId == Cards && !UIState.Instance()->IsTripleTriadCardUnlocked((ushort)item.Data.AdditionalData.RowId);
