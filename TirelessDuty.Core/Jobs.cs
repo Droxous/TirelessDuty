@@ -25,6 +25,12 @@ public static class JobGroups
         MeleeJobs.Contains(jobId) ? JobRole.Melee :
         RangedJobs.Contains(jobId) ? JobRole.Ranged : JobRole.None;
 
+    /// <summary>Every job, without the classes they start as.</summary>
+    public static IReadOnlyList<uint> Jobs { get; } = [19, 21, 32, 37, 24, 28, 33, 40, 20, 22, 30, 34, 39, 41, 23, 31, 38, 25, 27, 35, 42, 36, 43];
+
+    /// <summary>Blue mages and beastmasters don't play with strangers.</summary>
+    public static bool IsLimited(uint jobId) => jobId is 36 or 43;
+
     /// <summary>Whether every name in a list such as "Tanks, Bard" is known.</summary>
     public static bool IsKnown(string names) => Split(names) is { Length: > 0 } parts && parts.All(Known.ContainsKey);
 
@@ -61,12 +67,13 @@ public static class JobGroups
             ["Red_Mage"] = [35],
             ["Pictomancer"] = [42],
             ["Blue_Mage"] = [36],
+            ["Beastmaster"] = [43],
         };
 
         void Group(string name, params string[] members) => jobs[name] = [.. members.SelectMany(x => jobs[x]).Distinct()];
         Group("Tanks", "Paladin", "Warrior", "Dark_Knight", "Gunbreaker");
         Group("Healers", "White_Mage", "Scholar", "Astrologian", "Sage");
-        Group("Striking", "Monk", "Samurai");
+        Group("Striking", "Monk", "Samurai", "Beastmaster");
         Group("Maiming", "Dragoon", "Reaper");
         Group("Scouting", "Ninja", "Viper");
         Group("Melee", "Striking", "Maiming", "Scouting");

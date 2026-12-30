@@ -4,6 +4,7 @@ using Dalamud.Game.DutyState;
 using FFXIVClientStructs.FFXIV.Client.Game.Event;
 using TirelessDuty.Chores;
 using TirelessDuty.Core;
+using TirelessDuty.Crucible;
 using TirelessDuty.Game;
 using TirelessDuty.Plugins;
 
@@ -635,16 +636,21 @@ internal sealed class Session : IDisposable
         var path = this.paths.Find(duty.TerritoryId, Player.JobId);
         var company = this.mode == EntryMode.Matched && duty.PartySize > 1;
         this.Drive = DriveRules.Choose(new DriveFacts(duty.Kind, Player.Role, this.mode, path is not null, company, this.config.LeadAsTank));
+        var style = new RunStyle(this.mode == EntryMode.Unrestricted, this.PullsWallToWall(), this.options.Loot)
+        {
+            OnlyBossLoot = this.config.OnlyBossLoot,
+            LootWithin = this.config.LootWithin,
+            StandsStill = TimeSpan.FromSeconds(this.config.StuckAfter),
+            ReturnSteps = this.config.StuckReturn,
+        };
         switch (this.Drive)
         {
+            case var _ when duty.Kind == DutyKind.Crucible:
+                this.Drive = DriveMode.Path;
+                this.driver = new CrucibleDriver(this.config.Crucible, duty, path?.Path, style, this.world, this.character, this.navigation, this.options.Leave,
+                    () => this.completed = true);
+                break;
             case DriveMode.Path:
-                var style = new RunStyle(this.mode == EntryMode.Unrestricted, this.PullsWallToWall(), this.options.Loot)
-                {
-                    OnlyBossLoot = this.config.OnlyBossLoot,
-                    LootWithin = this.config.LootWithin,
-                    StandsStill = TimeSpan.FromSeconds(this.config.StuckAfter),
-                    ReturnSteps = this.config.StuckReturn,
-                };
                 var runner = new PathRunner(new PathCursor(path!.Path, style));
                 if (Svc.DutyState.IsDutyStarted)
                     runner.StartNear(Player.Position);

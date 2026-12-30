@@ -157,10 +157,12 @@ internal sealed class Catalog
         if (entry.IsLeveling)
         {
             return Player.Role == JobRole.None ? "Change to a combat job first." :
-                Player.Level < (entry.Mode == EntryMode.Trust ? Leveling.FirstTrustLevel : Leveling.FirstLevel) ? "Your level is too low for this kind of leveling." :
+                Player.Level < Leveling.FirstLevel ? "Your level is too low for this kind of leveling." :
                 Player.Facts(true).PartySize > 1 ? "Leveling with NPCs is only for one player. Leave the party first." : null;
         }
 
+        if (entry.IsRoulette && JobGroups.IsLimited(Player.JobId))
+            return "Your job can't take part in roulettes.";
         if (entry.IsRoulette)
             return this.Roulette(entry.Id) is { } roulette ? QueueRules.FindProblem(roulette, Player.Facts(true)) : "This roulette doesn't exist anymore.";
         return this.Duty(entry.Id) is { } duty ? this.FindProblem(duty, entry.Mode) : "This duty doesn't exist anymore.";
