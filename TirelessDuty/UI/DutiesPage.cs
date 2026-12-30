@@ -50,7 +50,7 @@ internal sealed class DutiesPage(App app, Widgets ui)
         {
             // Goes on in the next line when there is no room.
             ImGui.SameLine();
-            if (ImGui.GetContentRegionAvail().X < ImGui.CalcTextSize(name).X + (24 * app.Scale))
+            if (ImGui.GetContentRegionAvail().X < ImGui.CalcTextSize(Language.Of(name)).X + (24 * app.Scale))
                 ImGui.NewLine();
             if (ui.Chip(name, null, !this.isLeveling && this.kind == value, Theme.Accent))
                 (this.isLeveling, this.kind) = (false, value);
@@ -96,7 +96,7 @@ internal sealed class DutiesPage(App app, Widgets ui)
         }
 
         ImGui.SetNextItemWidth(240 * app.Scale);
-        ImGui.InputTextWithHint("##search", "Search", ref this.search, 64);
+        ImGui.InputTextWithHint("##search", Language.Of("Search"), ref this.search, 64);
         ImGui.SameLine();
         ui.Toggle("Only what works now", this.onlyPossible, x => (this.onlyPossible, this.onlyLocked) = (x, false));
         ImGui.SameLine();
@@ -144,9 +144,9 @@ internal sealed class DutiesPage(App app, Widgets ui)
         if (!table)
             return;
         ImGui.TableSetupScrollFreeze(0, 1);
-        ImGui.TableSetupColumn("Level");
-        ImGui.TableSetupColumn("Name", ImGuiTableColumnFlags.WidthStretch);
-        ImGui.TableSetupColumn("How it is played");
+        ImGui.TableSetupColumn(Language.Of("Level"));
+        ImGui.TableSetupColumn(Language.Of("Name"), ImGuiTableColumnFlags.WidthStretch);
+        ImGui.TableSetupColumn(Language.Of("How it is played"));
         ImGui.TableSetupColumn("##add");
         ImGui.TableHeadersRow();
 

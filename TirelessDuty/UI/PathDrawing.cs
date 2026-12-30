@@ -36,7 +36,7 @@ internal sealed class PathDrawing(App app)
                 continue;
             var color = step.Kind == StepKind.Boss ? Theme.Danger : step.Kind == StepKind.Move ? Theme.Accent : Theme.Warning;
             draw.AddCircleFilled(point, 5, color.U32());
-            draw.AddText(point + new Vector2(8, -8), Theme.Text.U32(), step.Kind == StepKind.Move ? $"{index}" : $"{index} {step.Kind}");
+            draw.AddText(point + new Vector2(8, -8), Theme.Text.U32(), step.Kind == StepKind.Move ? $"{index}" : $"{index} {Language.Of(PathEditor.NameOf(step.Kind))}");
         }
     }
 }

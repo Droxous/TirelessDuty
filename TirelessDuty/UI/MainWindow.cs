@@ -170,6 +170,6 @@ internal sealed class MainWindow : Window
             draw.AddText(center - (ImGui.CalcTextSize(glyph) / 2), (active ? Theme.Accent : Theme.Faint).U32(), glyph);
         }
 
-        draw.AddText(origin + new Vector2(38 * this.app.Scale, (size.Y - ImGui.GetTextLineHeight()) / 2), (active ? Theme.Text : Theme.Muted).U32(), label);
+        draw.AddText(origin + new Vector2(38 * this.app.Scale, (size.Y - ImGui.GetTextLineHeight()) / 2), (active ? Theme.Text : Theme.Muted).U32(), Language.Of(label));
     }
 }

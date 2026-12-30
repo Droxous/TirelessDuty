@@ -67,13 +67,13 @@ public sealed class Plugin : IDalamudPlugin
 
         Svc.Commands.AddHandler(Command, new CommandInfo(this.OnCommand)
         {
-            HelpMessage = "Open or close Tireless Duty.\n" + string.Join("\n", Options.Select(x => $"{Command} {x.Option} → {x.Description}")),
+            HelpMessage = Language.Of("Open or close Tireless Duty.") + "\n" + string.Join("\n", Options.Select(x => $"{Command} {x.Option} → {Language.Of(x.Description)}")),
         });
 
         // The short form is a convenience only, another plugin may own it already.
         this.ownsShortCommand = !Svc.Commands.Commands.ContainsKey(ShortCommand);
         if (this.ownsShortCommand)
-            Svc.Commands.AddHandler(ShortCommand, new CommandInfo(this.OnCommand) { HelpMessage = $"Short for {Command}." });
+            Svc.Commands.AddHandler(ShortCommand, new CommandInfo(this.OnCommand) { HelpMessage = Language.Of($"Short for {Command}.") });
 
         pluginInterface.UiBuilder.Draw += this.windows.Draw;
         pluginInterface.UiBuilder.Draw += this.drawing.Draw;
@@ -99,7 +99,7 @@ public sealed class Plugin : IDalamudPlugin
 
     private void OpenSettings() => this.main.Open(Page.Settings);
 
-    private static void Say(string text) => Svc.Chat.Print(text, "Tireless Duty");
+    private static void Say(string text) => Chat.Say(text);
 
     private void DoChore(string name)
     {
@@ -127,7 +127,7 @@ public sealed class Plugin : IDalamudPlugin
         }
         catch (FormatException e)
         {
-            Svc.Chat.PrintError(e.Message, "Tireless Duty");
+            Chat.Complain(e.Message);
         }
     }
 
@@ -146,7 +146,7 @@ public sealed class Plugin : IDalamudPlugin
                 config.OverlayPlain = !config.OverlayPlain;
                 break;
             default:
-                Svc.Chat.PrintError("There are \"overlay\", \"overlay lock\" and \"overlay plain\".", "Tireless Duty");
+                Chat.Complain("There are \"overlay\", \"overlay lock\" and \"overlay plain\".");
                 return;
         }
 
@@ -158,11 +158,11 @@ public sealed class Plugin : IDalamudPlugin
         try
         {
             if (this.app.Session.Start([RunRequest.Read(wanted, this.app.Catalog.Duties)], this.app.Config.Rules, how) is { } problem)
-                Svc.Chat.PrintError(problem, "Tireless Duty");
+                Chat.Complain(problem);
         }
         catch (FormatException e)
         {
-            Svc.Chat.PrintError(e.Message, "Tireless Duty");
+            Chat.Complain(e.Message);
         }
     }
 
@@ -284,7 +284,7 @@ public sealed class Plugin : IDalamudPlugin
                 this.OpenSettings();
                 break;
             default:
-                Svc.Chat.PrintError($"Unknown option. Try {string.Join(", ", Options.Select(x => x.Option))}.", "Tireless Duty");
+                Chat.Complain($"Unknown option. Try {string.Join(", ", Options.Select(x => x.Option))}.");
                 break;
         }
     }

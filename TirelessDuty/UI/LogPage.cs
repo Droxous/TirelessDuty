@@ -19,7 +19,7 @@ internal sealed class LogPage(App app, Widgets ui)
     {
         ui.Heading("Log");
         ImGui.SetNextItemWidth(240 * app.Scale);
-        ImGui.InputTextWithHint("##search", "Search", ref this.search, 64);
+        ImGui.InputTextWithHint("##search", Language.Of("Search"), ref this.search, 64);
         ImGui.SameLine();
         ui.Toggle("Only problems", this.onlyProblems, x => this.onlyProblems = x);
         var now = (this.search, this.onlyProblems, app.Session.Log.Written);
@@ -44,8 +44,8 @@ internal sealed class LogPage(App app, Widgets ui)
         using var table = ImRaii.Table("log", 2, ImGuiTableFlags.RowBg | ImGuiTableFlags.ScrollY, ImGui.GetContentRegionAvail());
         if (!table)
             return;
-        ImGui.TableSetupColumn("time", ImGuiTableColumnFlags.WidthFixed, 70 * app.Scale);
-        ImGui.TableSetupColumn("text", ImGuiTableColumnFlags.WidthStretch);
+        ImGui.TableSetupColumn(Language.Of("time"), ImGuiTableColumnFlags.WidthFixed, 70 * app.Scale);
+        ImGui.TableSetupColumn(Language.Of("text"), ImGuiTableColumnFlags.WidthStretch);
         foreach (var line in this.shown.AsEnumerable().Reverse())
         {
             ImGui.TableNextRow();

@@ -45,9 +45,9 @@ internal sealed class CheckPage(App app, Widgets ui)
         using var table = ImRaii.Table(id, 3, ImGuiTableFlags.RowBg | ImGuiTableFlags.SizingFixedFit);
         if (!table)
             return;
-        ImGui.TableSetupColumn("result", ImGuiTableColumnFlags.WidthFixed, 24 * app.Scale);
-        ImGui.TableSetupColumn("topic", ImGuiTableColumnFlags.WidthFixed, 240 * app.Scale);
-        ImGui.TableSetupColumn("text", ImGuiTableColumnFlags.WidthStretch);
+        ImGui.TableSetupColumn(Language.Of("result"), ImGuiTableColumnFlags.WidthFixed, 24 * app.Scale);
+        ImGui.TableSetupColumn(Language.Of("topic"), ImGuiTableColumnFlags.WidthFixed, 240 * app.Scale);
+        ImGui.TableSetupColumn(Language.Of("text"), ImGuiTableColumnFlags.WidthStretch);
         foreach (var check in checks)
         {
             var (icon, color) = check.Result switch

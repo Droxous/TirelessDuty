@@ -79,7 +79,7 @@ internal sealed class CruciblePanel(App app, Widgets ui)
         }
 
         ImGui.SetNextItemWidth(200 * app.Scale);
-        ImGui.InputTextWithHint("##listName", "Name of a new list", ref this.listName, 40);
+        ImGui.InputTextWithHint("##listName", Language.Of("Name of a new list"), ref this.listName, 40);
         ImGui.SameLine();
         var wanted = this.listName.Trim();
         if (!ui.Button("copyList", FontAwesomeIcon.Copy, "Copy the one in use", enabled: wanted.Length > 0 && !this.Settings.ListNames.Contains(wanted)))
@@ -116,7 +116,7 @@ internal sealed class CruciblePanel(App app, Widgets ui)
 
         this.DrawFamily();
         ImGui.AlignTextToFramePadding();
-        ImGui.Text("Degree");
+        ImGui.Text(Language.Of("Degree"));
         ImGui.SameLine();
         this.Combo("##degree", this.Settings.Degree, x => x == CrucibleDegree.Standard ? "Standard" : $"{x} degree", x => this.Settings.Degree = x);
         ui.Tooltip("Only counts once the game lets you choose it.");
@@ -125,12 +125,12 @@ internal sealed class CruciblePanel(App app, Widgets ui)
     private void DrawFamily()
     {
         ImGui.SetNextItemWidth(ComboWidth * app.Scale);
-        using var combo = ImRaii.Combo("##family", Name(this.Settings.Family));
+        using var combo = ImRaii.Combo("##family", Language.Of(Name(this.Settings.Family)));
         if (!combo)
             return;
         foreach (var family in CrucibleSheets.Familiars.Values.Select(x => x.Family).Where(x => x > 0).Distinct().Order().Prepend(0))
         {
-            if (!ImGui.Selectable(Name(family), family == this.Settings.Family))
+            if (!ImGui.Selectable(Language.Of(Name(family)), family == this.Settings.Family))
                 continue;
             this.Settings.Family = family;
             app.ConfigChanged();
@@ -161,9 +161,9 @@ internal sealed class CruciblePanel(App app, Widgets ui)
         if (!table)
             return;
         ImGui.TableSetupScrollFreeze(0, 1);
-        ImGui.TableSetupColumn("Familiar", ImGuiTableColumnFlags.WidthStretch, 2);
-        ImGui.TableSetupColumn("Family", ImGuiTableColumnFlags.WidthStretch, 1);
-        ImGui.TableSetupColumn("Rank", ImGuiTableColumnFlags.WidthFixed, 60 * app.Scale);
+        ImGui.TableSetupColumn(Language.Of("Familiar"), ImGuiTableColumnFlags.WidthStretch, 2);
+        ImGui.TableSetupColumn(Language.Of("Family"), ImGuiTableColumnFlags.WidthStretch, 1);
+        ImGui.TableSetupColumn(Language.Of("Rank"), ImGuiTableColumnFlags.WidthFixed, 60 * app.Scale);
         ImGui.TableSetupColumn("##marks", ImGuiTableColumnFlags.WidthFixed, 130 * app.Scale);
         ImGui.TableHeadersRow();
 
@@ -230,8 +230,8 @@ internal sealed class CruciblePanel(App app, Widgets ui)
         if (!table)
             return;
         ImGui.TableSetupScrollFreeze(0, 1);
-        ImGui.TableSetupColumn("Item", ImGuiTableColumnFlags.WidthStretch, 2);
-        ImGui.TableSetupColumn("Kind", ImGuiTableColumnFlags.WidthStretch, 1);
+        ImGui.TableSetupColumn(Language.Of("Item"), ImGuiTableColumnFlags.WidthStretch, 2);
+        ImGui.TableSetupColumn(Language.Of("Kind"), ImGuiTableColumnFlags.WidthStretch, 1);
         ImGui.TableSetupColumn("##marks", ImGuiTableColumnFlags.WidthFixed, 100 * app.Scale);
         ImGui.TableHeadersRow();
 
@@ -261,7 +261,7 @@ internal sealed class CruciblePanel(App app, Widgets ui)
     private static void Search(string id, string hint, ref string text)
     {
         ImGui.SetNextItemWidth(ComboWidth * Dalamud.Interface.Utility.ImGuiHelpers.GlobalScale);
-        ImGui.InputTextWithHint(id, hint, ref text, 64);
+        ImGui.InputTextWithHint(id, Language.Of(hint), ref text, 64);
     }
 
     /// <summary>A mark that is on or off. In a list with an order a new one comes last, and the arrow moves it up.</summary>

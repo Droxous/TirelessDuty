@@ -1,6 +1,7 @@
 using Dalamud.Plugin.Ipc;
 using TirelessDuty.Core;
 using TirelessDuty.Driving;
+using TirelessDuty.Game;
 
 namespace TirelessDuty.Plugins;
 
@@ -97,7 +98,7 @@ internal sealed class Endpoints : IDisposable
             : this.app.Catalog.DutyIn(territory) is not { } duty ? "Tireless Duty doesn't know this duty."
             : this.app.Session.Start([PlanEntry.Duty(duty.Id, mode, Math.Max(runs, 1))], new StopRules { FreeSlots = 0, Failures = 1 }, ForOthers(this.answers.Loot));
         if (problem is not null)
-            Svc.Chat.PrintError($"{plugin} couldn't start a duty: {problem}", "Tireless Duty");
+            Chat.Complain($"{plugin} couldn't start a duty: {problem}");
     }
 
     private static void Remove(List<ICallGateProvider> gates)

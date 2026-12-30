@@ -384,7 +384,7 @@ internal sealed class Session : IDisposable
         this.Stage = Stage.Idle;
         this.Status = reason;
         this.Write(reason);
-        Svc.Chat.Print(reason, "Tireless Duty");
+        Chat.Say(reason);
         if (isWorthTelling)
             this.messenger.Send(reason);
     }

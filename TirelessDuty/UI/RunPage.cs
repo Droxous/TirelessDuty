@@ -99,7 +99,7 @@ internal sealed class RunPage(App app, Widgets ui, Action openDuties, Action ope
             app.StartPlan();
         ImGui.SameLine();
         if (ui.Button("daily", FontAwesomeIcon.CalendarDay, "Add today's roulettes") && app.AddDailyRoulettes() == 0)
-            Svc.Chat.Print("There is no roulette with a bonus left that you can queue for now.", "Tireless Duty");
+            Chat.Say("There is no roulette with a bonus left that you can queue for now.");
         ui.Tooltip("Puts every roulette on the list that you can queue for and that still has its daily bonus. They are played with real players.");
         if (app.TimedStart.IsWaiting)
         {
@@ -157,7 +157,7 @@ internal sealed class RunPage(App app, Widgets ui, Action openDuties, Action ope
         using var table = ImRaii.Table("plan", 6, ImGuiTableFlags.RowBg | ImGuiTableFlags.SizingFixedFit);
         if (!table)
             return;
-        ImGui.TableSetupColumn("name", ImGuiTableColumnFlags.WidthStretch);
+        ImGui.TableSetupColumn(Language.Of("name"), ImGuiTableColumnFlags.WidthStretch);
 
         (int From, int To)? move = null;
         int? remove = null;
@@ -183,7 +183,7 @@ internal sealed class RunPage(App app, Widgets ui, Action openDuties, Action ope
             if (entry.IsRoulette)
             {
                 var bonus = entry.OnlyForBonus;
-                if (ImGui.Checkbox("bonus only", ref bonus))
+                if (ImGui.Checkbox(Language.Of("bonus only"), ref bonus))
                 {
                     plan[i] = entry with { OnlyForBonus = bonus };
                     app.ConfigChanged();
@@ -192,7 +192,7 @@ internal sealed class RunPage(App app, Widgets ui, Action openDuties, Action ope
                 ui.Tooltip("Left out once today's bonus is earned");
                 ImGui.SameLine();
                 var asNeeded = entry.AsNeeded;
-                if (ImGui.Checkbox("role in need", ref asNeeded))
+                if (ImGui.Checkbox(Language.Of("role in need"), ref asNeeded))
                 {
                     plan[i] = plan[i] with { AsNeeded = asNeeded, Gearset = 0 };
                     app.ConfigChanged();
@@ -216,7 +216,7 @@ internal sealed class RunPage(App app, Widgets ui, Action openDuties, Action ope
                 {
                     ImGui.SameLine();
                     var isOneByOne = entry.Order == JobOrder.HighestFirst;
-                    if (ImGui.Checkbox("one by one", ref isOneByOne))
+                    if (ImGui.Checkbox(Language.Of("one by one"), ref isOneByOne))
                     {
                         plan[i] = plan[i] with { Order = isOneByOne ? JobOrder.HighestFirst : JobOrder.LowestFirst };
                         app.ConfigChanged();
@@ -228,12 +228,12 @@ internal sealed class RunPage(App app, Widgets ui, Action openDuties, Action ope
             else if (entry.Mode == EntryMode.Crucible)
             {
                 ImGui.SetNextItemWidth(130 * app.Scale);
-                using var lists = ImRaii.Combo("##list", entry.Favorites.Length == 0 ? "List in use" : entry.Favorites);
+                using var lists = ImRaii.Combo("##list", Language.Of(entry.Favorites.Length == 0 ? "List in use" : entry.Favorites));
                 if (lists)
                 {
                     foreach (var name in app.Config.Crucible.ListNames.Prepend("").ToList())
                     {
-                        if (!ImGui.Selectable(name.Length == 0 ? "List in use" : name, name == entry.Favorites))
+                        if (!ImGui.Selectable(Language.Of(name.Length == 0 ? "List in use" : name), name == entry.Favorites))
                             continue;
                         plan[i] = entry with { Favorites = name };
                         app.ConfigChanged();
@@ -455,7 +455,7 @@ internal sealed class RunPage(App app, Widgets ui, Action openDuties, Action ope
     {
         var file = config.EndSoundFile;
         ImGui.SetNextItemWidth(260 * app.Scale);
-        if (ImGui.InputTextWithHint("##file", "Your own sound: a path to an MP3 or WAV", ref file, 260))
+        if (ImGui.InputTextWithHint("##file", Language.Of("Your own sound: a path to an MP3 or WAV"), ref file, 260))
         {
             config.EndSoundFile = file.Trim().Trim('"');
             this.soundProblem = null;
