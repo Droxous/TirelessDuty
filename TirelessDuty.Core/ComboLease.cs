@@ -32,7 +32,11 @@ public sealed class ComboLease(IComboCalls calls)
     /// <summary>Whoever has the least health now.</summary>
     private const int LowestCurrentHealth = 2;
 
+    /// <summary>Whoever still refuses after this many tries means it.</summary>
+    private const int MostRefusals = 5;
+
     private Guid? lease;
+    private int triesLeft;
     private bool isOn;
     private int targets;
 
@@ -43,6 +47,12 @@ public sealed class ComboLease(IComboCalls calls)
     {
         this.targets = targets;
         this.isOn = true;
+        this.triesLeft = MostRefusals;
+        return this.Begin();
+    }
+
+    private bool Begin()
+    {
         if (!calls.IsReady())
             return false;
         // A lease that is left over may be dead.
@@ -50,8 +60,13 @@ public sealed class ComboLease(IComboCalls calls)
             this.lease = null;
         this.lease ??= calls.Register();
         if (this.lease is not { } id)
+        {
+            this.triesLeft--;
             return false;
+        }
 
+        // Once it was given away, only the player takes it back.
+        this.triesLeft = 0;
         // The state comes first: Wrath Combo fails when there are options but no state yet.
         calls.SetState(id, true);
         calls.SetJobReady(id);
@@ -59,7 +74,7 @@ public sealed class ComboLease(IComboCalls calls)
         foreach (var option in (int[])[InCombatOnly, AutoRez, AutoCleanse, IncludeNpcs])
             calls.SetOption(id, option, true);
         calls.SetOption(id, Healing, LowestCurrentHealth);
-        calls.SetOption(id, Targets, targets);
+        calls.SetOption(id, Targets, this.targets);
         return true;
     }
 
@@ -72,13 +87,17 @@ public sealed class ComboLease(IComboCalls calls)
     /// <summary>To be called now and then. If the player took control away, it stays with the player.</summary>
     public void Keep()
     {
-        if (this.lease is not { } id || calls.SetState(id, this.isOn) != InvalidLease)
-            return;
-        this.lease = null;
-        var on = this.isOn;
-        if (this.Start(this.targets) && !on)
-            this.Set(false);
-        this.isOn = on;
+        if (this.lease is { } id)
+        {
+            if (calls.SetState(id, this.isOn) != InvalidLease)
+                return;
+            this.lease = null;
+            this.triesLeft = 1;
+        }
+
+        // The other plugin may still have been starting when it was asked first.
+        if (this.triesLeft > 0 && this.Begin() && !this.isOn && this.lease is { } begun)
+            calls.SetState(begun, false);
     }
 
     public void Stop()
@@ -86,6 +105,7 @@ public sealed class ComboLease(IComboCalls calls)
         if (this.lease is { } id)
             calls.Release(id);
         this.lease = null;
+        this.triesLeft = 0;
         this.isOn = false;
     }
 }

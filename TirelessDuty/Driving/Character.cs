@@ -35,6 +35,7 @@ internal sealed partial class Character(Navigation navigation, BossMod bossMod, 
     private static readonly TimeSpan OpenAgain = TimeSpan.FromSeconds(1);
 
     private readonly CofferTries coffers = new();
+    private readonly EnemyTries enemies = new();
     private readonly Dictionary<ulong, (Task<float?>? Way, Vector3 From, DateTime At)> ways = [];
     private ulong wanted;
     private DateTime soughtAt;
@@ -42,6 +43,7 @@ internal sealed partial class Character(Navigation navigation, BossMod bossMod, 
     private string? news;
     private DateTime nextUse;
     private DateTime nextAttack;
+    private DateTime engageAgain;
 
     public WalkState WalkTo(Vector3 point, float within) => navigation.WalkTo(point, within);
 
@@ -96,6 +98,7 @@ internal sealed partial class Character(Navigation navigation, BossMod bossMod, 
     public void EnterDuty()
     {
         this.coffers.Clear();
+        this.enemies.Clear();
         this.ways.Clear();
         this.wanted = 0;
         this.news = null;
@@ -150,9 +153,15 @@ internal sealed partial class Character(Navigation navigation, BossMod bossMod, 
 
     public bool Engage(float radius)
     {
-        if (World.Enemies(radius).FirstOrDefault() is not { } enemy)
+        var now = DateTime.UtcNow;
+        if (World.Enemies(radius).FirstOrDefault(x => !this.enemies.GaveUp(x.GameObjectId, now)) is not { } enemy)
             return false;
-        this.Attack(enemy);
+        if (now < this.engageAgain || this.Attack(enemy) != WalkState.Failed)
+            return true;
+        this.engageAgain = now + MeasurePause;
+        // Nothing goes on without a boss.
+        if (!world.IsBoss(enemy) && this.enemies.Failed(enemy.GameObjectId, now))
+            Svc.Log.Information("There is no way to {Name} at {Position}, so it is left alone for a while", enemy.Name.TextValue, enemy.Position);
         return true;
     }
 
