@@ -13,6 +13,7 @@ internal enum Page
     Chores,
     Paths,
     History,
+    Log,
     Settings,
 }
 
@@ -26,6 +27,7 @@ internal sealed class MainWindow : Window
     private readonly ChoresPage chores;
     private readonly PathsPage paths;
     private readonly HistoryPage history;
+    private readonly LogPage log;
     private readonly SettingsPage settings;
     private Page page;
     private IDisposable? theme;
@@ -35,11 +37,12 @@ internal sealed class MainWindow : Window
     {
         this.app = app;
         this.ui = new Widgets(app);
-        this.run = new RunPage(app, this.ui, () => this.page = Page.Duties);
+        this.run = new RunPage(app, this.ui, () => this.page = Page.Duties, () => this.page = Page.Log);
         this.duties = new DutiesPage(app, this.ui);
         this.chores = new ChoresPage(app, this.ui);
         this.paths = new PathsPage(app, this.ui);
         this.history = new HistoryPage(app, this.ui);
+        this.log = new LogPage(app, this.ui);
         this.settings = new SettingsPage(app, this.ui);
         this.Size = new Vector2(900, 620);
         this.SizeCondition = ImGuiCond.FirstUseEver;
@@ -94,6 +97,9 @@ internal sealed class MainWindow : Window
             case Page.History:
                 this.history.Draw();
                 break;
+            case Page.Log:
+                this.log.Draw();
+                break;
             case Page.Settings:
                 this.settings.Draw();
                 break;
@@ -113,6 +119,7 @@ internal sealed class MainWindow : Window
         this.DrawNavigation(Page.Chores, FontAwesomeIcon.Broom, "Chores");
         this.DrawNavigation(Page.Paths, FontAwesomeIcon.Route, "Paths");
         this.DrawNavigation(Page.History, FontAwesomeIcon.History, "History");
+        this.DrawNavigation(Page.Log, FontAwesomeIcon.List, "Log");
         this.DrawNavigation(Page.Settings, FontAwesomeIcon.Cog, "Settings");
     }
 

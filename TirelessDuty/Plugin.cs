@@ -5,6 +5,7 @@ using Dalamud.Interface.Windowing;
 using Dalamud.Plugin;
 using TirelessDuty.Core;
 using TirelessDuty.Crucible;
+using TirelessDuty.Driving;
 using TirelessDuty.Game;
 using TirelessDuty.UI;
 
@@ -20,7 +21,7 @@ public sealed class Plugin : IDalamudPlugin
         ("start", "Start the list"),
         ("here", "Play the duty you are in"),
         ("stop", "Stop whatever is running"),
-        ("run", $"Run a duty, for example \"{RunRequest.Example}\" or \"run leveling 90\""),
+        ("run", $"Run a duty, for example \"{RunRequest.Example}\" \"run leveling 90\" or \"run leveling all 90\""),
         ("pause", "Pause, or go on"),
         ("skip", "Leave out the current step of the path"),
         ("daily", "Put today's roulettes on the list and start"),
@@ -35,6 +36,7 @@ public sealed class Plugin : IDalamudPlugin
         ("chores", "Open the chores"),
         ("paths", "Open the paths"),
         ("history", "Open the history"),
+        ("log", "Open the log"),
         ("settings", "Open the settings"),
     ];
 
@@ -139,7 +141,8 @@ public sealed class Plugin : IDalamudPlugin
                 this.app.StartHere();
                 break;
             case "stop":
-                this.app.Session.Stop("Stopped.");
+                this.app.TimedStart.Cancel();
+                this.app.Session.Stop(Session.ByPlayer);
                 break;
             case "daily":
                 this.app.AddDailyRoulettes();
@@ -202,6 +205,9 @@ public sealed class Plugin : IDalamudPlugin
                 break;
             case "history":
                 this.main.Open(Page.History);
+                break;
+            case "log":
+                this.main.Open(Page.Log);
                 break;
             case "paths":
                 this.main.Open(Page.Paths);

@@ -28,6 +28,9 @@ internal sealed class DutiesPage(App app, Widgets ui)
     private EntryMode levelWith;
     private string search = "";
     private bool onlyPossible = true;
+    private bool onlyLocked;
+    private bool allJobs;
+    private string? questProblem;
 
     // Asking the game about every duty on every frame would be a waste.
     private readonly Dictionary<PlanEntry, string?> problems = [];
@@ -95,7 +98,9 @@ internal sealed class DutiesPage(App app, Widgets ui)
         ImGui.SetNextItemWidth(240 * app.Scale);
         ImGui.InputTextWithHint("##search", "Search", ref this.search, 64);
         ImGui.SameLine();
-        ui.Toggle("Only what works now", this.onlyPossible, x => this.onlyPossible = x);
+        ui.Toggle("Only what works now", this.onlyPossible, x => (this.onlyPossible, this.onlyLocked) = (x, false));
+        ImGui.SameLine();
+        ui.Toggle("Only what is locked", this.onlyLocked, x => (this.onlyLocked, this.onlyPossible) = (x, false), "The lock on the right shows the quest for it.");
         this.DrawTable("duties", app.Catalog.Duties
             .Where(x => x.Kind == this.kind && x.Name.Contains(this.search.Trim(), StringComparison.CurrentCultureIgnoreCase))
             .Select(x => (PlanEntry.Duty(x.Id, this.mode), x.Name, x.RequiredLevel, app.Paths.Find(x.TerritoryId, Player.JobId) is not null)));
@@ -114,7 +119,9 @@ internal sealed class DutiesPage(App app, Widgets ui)
 
         ui.Tooltip("Trust begins at level 71. Until then Duty Support is used.");
         ui.Number("is the level to reach", this.untilLevel, Leveling.FirstLevel + 1, 100, x => this.untilLevel = x);
-        var entry = PlanEntry.Leveling(this.levelWith, this.untilLevel);
+        ui.Toggle("With all jobs", this.allJobs, x => this.allJobs = x,
+            "Changes to the gearset of the next job by itself, until all of them have the level. Only jobs with a gearset and at least level 15 count.");
+        var entry = PlanEntry.Leveling(this.levelWith, this.untilLevel) with { AllJobs = this.allJobs };
         var problem = this.FindProblem(entry);
         using (ImRaii.Disabled(app.Session.IsRunning))
         {
@@ -128,7 +135,7 @@ internal sealed class DutiesPage(App app, Widgets ui)
 
         if (problem is not null)
             Widgets.Wrapped(problem, Theme.Warning);
-        Widgets.Wrapped("To level several jobs one after the other, add one of these for each and give it a gearset on the Run page.", Theme.Muted);
+        Widgets.Wrapped("On the Run page you can choose whether all jobs grow together or one by one. To level only some, add this once for each and give it a gearset there.", Theme.Muted);
     }
 
     private void DrawTable(string id, IEnumerable<(PlanEntry Entry, string Name, int Level, bool HasPath)> rows)
@@ -148,6 +155,9 @@ internal sealed class DutiesPage(App app, Widgets ui)
             var problem = this.FindProblem(entry);
             if (entry is { IsRoulette: false } && this.onlyPossible && problem is not null)
                 continue;
+            var locked = entry.IsRoulette || app.Catalog.Duty(entry.Id) is not { } duty || app.Catalog.IsUnlocked(duty) ? null : duty;
+            if (this.onlyLocked && !entry.IsRoulette && locked is null)
+                continue;
 
             using var row = ImRaii.PushId((int)entry.Id);
             ImGui.TableNextRow();
@@ -162,10 +172,16 @@ internal sealed class DutiesPage(App app, Widgets ui)
 
             ImGui.TableNextColumn();
             ImGui.AlignTextToFramePadding();
-            var (text, color) = this.Describe(entry, hasPath);
+            var (text, color) = locked is null ? this.Describe(entry, hasPath) : ("locked", Theme.Faint);
             Widgets.Text(text, color);
 
             ImGui.TableNextColumn();
+            if (locked is not null)
+            {
+                this.DrawLock(locked);
+                continue;
+            }
+
             var count = app.Config.Plan.Count(x => x.Id == entry.Id && x.IsRoulette == entry.IsRoulette && x.Mode == entry.Mode);
             using (ImRaii.Disabled(app.Session.IsRunning))
             {
@@ -181,10 +197,54 @@ internal sealed class DutiesPage(App app, Widgets ui)
         }
     }
 
+    /// <summary>What has to be done for a duty, and a way to have it done.</summary>
+    private void DrawLock(DutyInfo duty)
+    {
+        if (ui.IconButton("lock", FontAwesomeIcon.Lock, "Show what opens it"))
+        {
+            this.questProblem = null;
+            ImGui.OpenPopup("quest");
+        }
+
+        ImGui.SetNextWindowSize(ui.S(340, 0));
+        using var popup = ImRaii.Popup("quest");
+        if (!popup)
+            return;
+        if (app.Catalog.OpenerOf(duty) is not { } quest)
+        {
+            Widgets.Wrapped("The game doesn't say which quest opens this duty. Often it is one of the main story.", Theme.Muted);
+            return;
+        }
+
+        Widgets.Text(quest.Name.ExtractText(), Theme.Text);
+        Widgets.Text($"Quest of level {quest.ClassJobLevel[0]}, {quest.PlaceName.ValueNullable?.Name.ExtractText()}", Theme.Muted);
+        if (quest.IssuerLocation.ValueNullable is { } place && ui.Button("map", FontAwesomeIcon.MapMarkerAlt, "Show on the map"))
+            Svc.GameGui.OpenMapWithMapLink(place.Territory.RowId, place.Map.RowId, new Vector3(place.X, place.Y, place.Z));
+        if (ui.Button("tireless", FontAwesomeIcon.Walking, "Let Tireless do it", Theme.Accent, !app.Session.IsRunning))
+        {
+            this.questProblem = app.Quests.Start(quest);
+            if (this.questProblem is null)
+                ImGui.CloseCurrentPopup();
+        }
+
+        if (this.questProblem is not null)
+            Widgets.Wrapped(this.questProblem, Theme.Warning);
+    }
+
     private (string Text, Vector4 Color) Describe(PlanEntry entry, bool hasPath)
     {
         if (entry.IsRoulette)
-            return Catalog.HasBonus((byte)entry.Id) ? ("bonus available", Theme.Good) : ("bonus earned", Theme.Muted);
+        {
+            var need = app.Catalog.NeedFor((byte)entry.Id) switch
+            {
+                RoleNeed.Tank => ", tanks in need",
+                RoleNeed.Healer => ", healers in need",
+                RoleNeed.Damage => ", damage in need",
+                _ => "",
+            };
+            return Catalog.HasBonus((byte)entry.Id) ? ($"bonus available{need}", Theme.Good) : ($"bonus earned{need}", Theme.Muted);
+        }
+
         if (app.Catalog.Duty(entry.Id) is not { } duty)
             return ("", Theme.Muted);
         if (duty.Kind == DutyKind.Crucible)

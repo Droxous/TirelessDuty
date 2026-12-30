@@ -21,6 +21,9 @@ internal sealed class SettingsPage(App app, Widgets ui)
         ("RotationSolver", "Fights. Wrath Combo or Rotation Solver."),
         (AutoRetainer.Name, "Sends out retainers and submersibles, also of other characters."),
         (Lifestream.Name, "Changes the character."),
+        ("Tireless", "Does the quests that open a duty."),
+        ("Avarice", "Knows where the next attack wants you to stand."),
+        (LazyLoot.Name, "Rolls on the loot of a party."),
         (Gearsetter.Name, "Knows better gear."),
         (Stylist.Name, "Knows better gear, for all gearsets."),
         (GlamourLog.Name, "Stores glamour, and knows what is missing."),
@@ -33,6 +36,7 @@ internal sealed class SettingsPage(App app, Widgets ui)
     private string? profileProblem;
     private string? teamProblem;
     private string? deleting;
+    private string? messageResult;
 
     private Configuration Config => app.Config;
 
@@ -48,6 +52,7 @@ internal sealed class SettingsPage(App app, Widgets ui)
         this.DrawTab("Crucible", this.crucible.Draw);
         this.DrawTab("Team", this.DrawTeam);
         this.DrawTab("Profiles", this.DrawProfiles);
+        this.DrawTab("Messages", this.DrawMessages);
         this.DrawTab("Display", this.DrawDisplay);
         this.DrawTab("Other plugins", this.DrawPlugins);
     }
@@ -138,7 +143,16 @@ internal sealed class SettingsPage(App app, Widgets ui)
             "Off: you walk yourself as the tank, and Tireless Duty fights. With any other role it follows the tank.");
         this.Number("seconds before a tank pulls in a trial", this.Config.PullDelay, 5, 120, x => this.Config.PullDelay = x);
         this.Number("seconds before leaving a finished duty", this.Config.LeaveDelay, 5, 300, x => this.Config.LeaveDelay = x,
-            "Leave time to roll on the loot. Rolling is up to you.");
+            "Leaves time to roll on the loot.");
+
+        ui.SectionTitle("When somebody writes to you", "A message to you, or in your party while you are in a duty.");
+        this.Choose("##spoken", this.Config.WhenSpokenTo, x => x switch
+        {
+            WhenSpokenTo.TellMe => "Tell me, with a sound",
+            WhenSpokenTo.Pause => "Tell me and pause",
+            _ => "Do nothing",
+        }, x => this.Config.WhenSpokenTo = x);
+        ui.Tooltip("While it is paused your character stands still, also in a fight.");
     }
 
     private void DrawDuty()
@@ -152,6 +166,16 @@ internal sealed class SettingsPage(App app, Widgets ui)
                 this.Number("yalms to go for a coffer beside the path", this.Config.LootWithin, 0, 60, x => this.Config.LootWithin = x);
         }
 
+        this.Choose("Roll on the loot of a party", this.Config.Roll, x => x switch
+        {
+            LootRoll.Need => "Need, if you can",
+            LootRoll.Greed => "Greed",
+            LootRoll.Pass => "Pass",
+            _ => "I do that myself",
+        }, x => this.Config.Roll = x);
+        ui.Tooltip("LazyLoot does that, and its own rules for single items and duties come first.");
+        if (this.Config.Roll != LootRoll.Nothing && !Ipc.IsLoaded(LazyLoot.Name))
+            Widgets.Text("LazyLoot isn't installed.", Theme.Warning);
         this.Toggle("Leave when it is done", this.Config.Leave, x => this.Config.Leave = x, "Off: Tireless Duty stops after the first duty and leaves you inside.");
         this.Number("seconds before leaving without real players", this.Config.OwnLeaveDelay, 0, 300, x => this.Config.OwnLeaveDelay = x);
         this.Toggle("Pull wall to wall with NPCs", this.Config.WallToWall, x => this.Config.WallToWall = x, "Uses the steps of a path that are made for it. Never with real players.");
@@ -193,6 +217,8 @@ internal sealed class SettingsPage(App app, Widgets ui)
         this.Range("yalms from the target in melee", this.Config.MeleeRange, x => this.Config.MeleeRange = x);
         this.Range("yalms from the target from afar", this.Config.FarRange, x => this.Config.FarRange = x);
         this.Toggle("Stay behind the target with melee jobs", this.Config.KeepBehind, x => this.Config.KeepBehind = x);
+        this.Toggle("Stand where Avarice wants it with melee jobs", this.Config.UseAvarice, x => this.Config.UseAvarice = x,
+            "Goes behind the target or to its side, as the next attack needs it. Comes before the setting above, when Avarice is installed.");
     }
 
     private void DrawCompanions()
@@ -345,6 +371,38 @@ internal sealed class SettingsPage(App app, Widgets ui)
             this.profileName = "";
     }
 
+    private void DrawMessages()
+    {
+        ui.SectionTitle("Messages to your phone", "Through a channel of your own Discord server: when the list is done or stops, when you have to walk yourself, and when somebody writes to you.");
+        Widgets.Wrapped("In Discord, open the settings of the channel, then Integrations, Webhooks, New Webhook, Copy Webhook URL. Whoever has this link can write in the channel, so keep it to yourself.", Theme.Muted);
+        var address = this.Config.Webhook;
+        ImGui.SetNextItemWidth(ComboWidth * app.Scale);
+        if (ImGui.InputTextWithHint("##webhook", "Link of the webhook", ref address, 300, ImGuiInputTextFlags.Password))
+        {
+            this.Config.Webhook = address.Trim();
+            this.messageResult = null;
+        }
+
+        if (ImGui.IsItemDeactivatedAfterEdit())
+            app.ConfigChanged();
+        if (this.Config.Webhook.Length == 0)
+            return;
+        ImGui.SameLine();
+        if (ui.Button("try", FontAwesomeIcon.PaperPlane, "Send a test"))
+        {
+            this.messageResult = "Sending";
+            _ = this.TryMessage();
+        }
+
+        if (Webhook.FindProblem(this.Config.Webhook) is { } problem)
+            Widgets.Wrapped(problem, Theme.Warning);
+        else if (this.messageResult is not null)
+            Widgets.Text(this.messageResult, Theme.Muted);
+        Widgets.Wrapped("Neither names nor what somebody wrote is sent.", Theme.Muted);
+    }
+
+    private async Task TryMessage() => this.messageResult = await app.Messenger.SendAsync(this.Config.Webhook, "This is a test. Messages from Tireless Duty arrive here.") ?? "Sent. Have a look at the channel.";
+
     private void DrawDisplay()
     {
         this.Toggle("Open Tireless Duty when you log in", this.Config.OpenAtLogin, x => this.Config.OpenAtLogin = x);
@@ -357,6 +415,8 @@ internal sealed class SettingsPage(App app, Widgets ui)
         this.Toggle("Grow upwards", this.Config.OverlayGrowsUp, x => this.Config.OverlayGrowsUp = x, "For a place at the bottom of the screen.");
 
         ui.SectionTitle("World");
+        this.Toggle("Turn the camera the way you walk", this.Config.TurnCamera, x => this.Config.TurnCamera = x,
+            "Switches that on in Tireless Navigation while something is running, and off again at the end.");
         this.Number("steps of the path are drawn", this.Config.DrawSteps, 0, 50, x => this.Config.DrawSteps = x);
         this.Toggle("Don't draw the world while something is running", this.Config.HideWorld, x => this.Config.HideWorld = x,
             "Saves power. The windows stay, and the world is back as soon as you stop or pause.");

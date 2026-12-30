@@ -188,6 +188,9 @@ internal sealed class Navigation : IDisposable
     /// <summary>Its map of this place must be wrong. Until the new one is there <see cref="MapStatus"/> tells so.</summary>
     public void RebuildMap() => Svc.Commands.ProcessCommand("/tln rebuild ground");
 
+    /// <summary>Whether the camera looks where the character walks.</summary>
+    public void TurnCamera(bool on) => Svc.Commands.ProcessCommand(on ? "/tln aligncamera on" : "/tln aligncamera off");
+
     public string DescribeFailure()
     {
         var last = Ipc.Ask(this.failure.InvokeFunc, default);

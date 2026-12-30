@@ -49,6 +49,28 @@ internal static unsafe class Player
 
     public static int ItemLevel => UIState.Instance()->CurrentItemLevel;
 
+    /// <summary>What the player's version of the game allows.</summary>
+    public static int MostLevel => PlayerState.Instance()->MaxLevel is > 0 and var most ? most : int.MaxValue;
+
+    /// <summary>The limited tomestones of this week, and how many there can be.</summary>
+    public static (int Have, int Most) WeeklyTomestones =>
+        (InventoryManager.Instance()->GetWeeklyAcquiredTomestoneCount(), InventoryManager.GetLimitedTomestoneWeeklyLimit());
+
+    /// <summary>Everything the job has earned so far, over all levels.</summary>
+    public static long Experience
+    {
+        get
+        {
+            if (Svc.PlayerState.ClassJob.ValueNullable is not { } job)
+                return 0;
+            var levels = Svc.Data.GetExcelSheet<Lumina.Excel.Sheets.ParamGrow>();
+            long sum = Svc.PlayerState.GetClassJobExperience(job);
+            for (var level = 1u; level < Level; level++)
+                sum += levels.GetRowOrDefault(level)?.ExpToNext ?? 0;
+            return sum;
+        }
+    }
+
     public static bool IsRested => AgentHUD.Instance()->ExpRestedExperience > 0;
 
     public static uint CurrentDuty => GameMain.Instance()->CurrentContentFinderConditionId;

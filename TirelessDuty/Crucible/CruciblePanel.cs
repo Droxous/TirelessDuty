@@ -15,6 +15,8 @@ internal sealed class CruciblePanel(App app, Widgets ui)
 
     private string familiarSearch = "";
     private string itemSearch = "";
+    private string listName = "";
+    private string? deleting;
 
     private CrucibleSettings Settings => app.Config.Crucible;
 
@@ -22,6 +24,9 @@ internal sealed class CruciblePanel(App app, Widgets ui)
 
     public void Draw()
     {
+        ui.SectionTitle("List", "Stars, blocked items and your own team belong to a list. Each entry on the Run page can use another one.");
+        this.DrawLists();
+
         ui.SectionTitle("Team", "Who comes along to the Crucible of the Unbroken.");
         this.DrawTeam();
         this.DrawFamiliars();
@@ -52,6 +57,37 @@ internal sealed class CruciblePanel(App app, Widgets ui)
         set(x);
         app.ConfigChanged();
     }, ComboWidth * app.Scale);
+
+    private void DrawLists()
+    {
+        using var disabled = ImRaii.Disabled(app.Session.IsRunning);
+        foreach (var name in this.Settings.ListNames.ToList())
+        {
+            using var id = ImRaii.PushId(name);
+            if (ImGui.RadioButton(name, name == this.Settings.List) && this.Settings.Use(name))
+                app.ConfigChanged();
+            if (name == this.Settings.List)
+                continue;
+            ImGui.SameLine();
+            var sure = this.deleting == name;
+            if (!ui.IconButton("delete", sure ? FontAwesomeIcon.Check : FontAwesomeIcon.Trash, sure ? "Click again to delete it" : "Delete", sure ? Theme.Danger : null))
+                continue;
+            if (sure)
+                this.Settings.DeleteList(name);
+            this.deleting = sure ? null : name;
+            app.ConfigChanged();
+        }
+
+        ImGui.SetNextItemWidth(200 * app.Scale);
+        ImGui.InputTextWithHint("##listName", "Name of a new list", ref this.listName, 40);
+        ImGui.SameLine();
+        var wanted = this.listName.Trim();
+        if (!ui.Button("copyList", FontAwesomeIcon.Copy, "Copy the one in use", enabled: wanted.Length > 0 && !this.Settings.ListNames.Contains(wanted)))
+            return;
+        this.Settings.CopyList(wanted);
+        this.listName = "";
+        app.ConfigChanged();
+    }
 
     private void DrawTeam()
     {

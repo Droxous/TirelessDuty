@@ -17,8 +17,9 @@ Tireless Duty is part of [Aethervault](https://github.com/Droxous/Aethervault), 
 
 - **Queues** for dungeons, trials, raids, alliance raids, guildhests and roulettes. It checks what came up before it accepts: a duty or party setting you didn't ask for is declined. If you leave the queue yourself, it stops.
 - **Enters everything else too**: Duty Support, Trust, squadron missions, variant dungeons, the Hall of the Novice and the Crucible of the Unbroken.
-- **Works through a list**, with a number of runs, a gearset and a route for each entry. *Leveling* always takes the best dungeon for your level. *Add today's roulettes* puts every roulette on it that still has its bonus.
-- **Stops when you want**: at a level or item level, after a time or a number of runs, with certain items or blue magic spells, when the rested bonus is used up, or when your bags are full. Then it can play a sound, log out, close the game, shut the computer down or start AutoRetainer.
+- **Works through a list**, with a number of runs, a gearset and a route for each entry. *Leveling* always takes the best dungeon for your level, if you like with all your jobs: together or one by one. *Add today's roulettes* puts every roulette on it that still has its bonus. A roulette can change to your best gearset with the role in need.
+- **Tells how long it takes**, from your own runs before, and can start by itself at a time of the day. Duties with real players are left out then.
+- **Stops when you want**: at a level or item level, after a time or a number of runs, with certain items or blue magic spells, when the rested bonus is used up, when this week's tomestones are earned, or when your bags are full. Then it can play a sound, log out, close the game, shut the computer down or start AutoRetainer.
 - **Plays** depending on the duty and your role:
 
 | | How |
@@ -32,7 +33,9 @@ Tireless Duty is part of [Aethervault](https://github.com/Droxous/Aethervault), 
 - **Learns paths.** While it follows a party through a dungeon it has no path for, it writes the way down. You can also record one yourself.
 - **Does chores** before, between and after runs: repairs (yourself or at a mender), better gear, coffers, materia, desynthesis, Grand Company deliveries, Triple Triad cards, armoire and glamour dresser, retainers, food and potions, going home, and commands of other plugins such as `/junkaway desynth`.
 - **Gets out of trouble**: it notices when it doesn't get anywhere, goes back a few steps, has the map rebuilt, and gives up with a reason instead of running against a wall.
-- **Keeps a history** of your runs, and **profiles** of all settings, also one for each character.
+- **Opens what is locked**: it shows the quest that opens a duty, and lets Tireless do it.
+- **Calls you** when somebody writes to you, and through your own Discord server when the list is done or you are needed. Names and messages aren't sent.
+- **Keeps a history** of your runs, with times and experience for each duty, a log, and **profiles** of all settings, also one for each character.
 
 ## Several of your own characters
 
@@ -45,10 +48,12 @@ All of them need the same password. It isn't sent, but what follows isn't encryp
 | Plugin | For |
 |---|---|
 | **Tireless Navigation** | walking. Required |
-| **Tireless** | runs its dungeons here without a change, as long as AutoDuty isn't installed |
+| **Tireless** | runs its dungeons here without a change, as long as AutoDuty isn't installed, and does the quests that open a duty |
 | **JunkAway** | tidying up between runs |
 | BossMod or BossModReborn | dodging |
 | Wrath Combo or Rotation Solver | fighting |
+| Avarice | knowing where the next attack wants you to stand |
+| LazyLoot | rolling on the loot of a party |
 | AutoRetainer | retainers, deliveries, multi mode |
 | Lifestream | changing the character |
 | Gearsetter | knowing better gear |
@@ -75,6 +80,7 @@ A path can only send commands for your own actions, a few gestures, and the plug
 | `start`, `stop`, `pause` | the list |
 | `run sastasha unrestricted 5` | one duty. `support`, `trust`, `squadron`, `unrestricted` or `players`, and the number of runs |
 | `run leveling trust 90` | the best dungeon each time, until that level |
+| `run leveling all 90` | the same with all jobs |
 | `daily` | today's roulettes |
 | `here` | plays the duty you are in |
 | `skip` | leaves out the current step |
@@ -84,13 +90,7 @@ A path can only send commands for your own actions, a few gestures, and the plug
 | `flag` | walks to the flag on the map |
 | `target` | copies the number of your target, for a path |
 | `overlay`, `board` | the small window, the map of the Crucible |
-| `duties`, `chores`, `paths`, `history`, `settings` | opens that page |
-
-## Not there yet
-
-- Rolling on loot is up to you.
-- For the Crucible there is one list each of favorite familiars and items. For several, use profiles.
-- Melee jobs stand anywhere or always behind an enemy, as you choose. AutoDuty can also ask Avarice for the side that the next attack needs.
+| `duties`, `chores`, `paths`, `history`, `log`, `settings` | opens that page |
 
 ## Before you use it with real players
 

@@ -30,6 +30,21 @@ public enum Targeting
     Furthest = 7,
 }
 
+public enum LootRoll
+{
+    Nothing,
+    Need,
+    Greed,
+    Pass,
+}
+
+public enum WhenSpokenTo
+{
+    Nothing,
+    TellMe,
+    Pause,
+}
+
 /// <summary>Belongs to this computer, so a profile leaves it alone.</summary>
 [AttributeUsage(AttributeTargets.Property)]
 internal sealed class SharedAttribute : Attribute;
@@ -96,6 +111,15 @@ public sealed class Configuration : IPluginConfiguration
     [Shared]
     public int DrawSteps { get; set; }
 
+    /// <summary>A webhook of the player's own Discord server, or empty. Whoever knows it can write there, so it never leaves this computer.</summary>
+    [Shared]
+    public string Webhook { get; set; } = "";
+
+    [Shared]
+    public DateTime LastTimedStart { get; set; }
+
+    public StartTimer Timer { get; set; } = new();
+
     public List<PlanEntry> Plan { get; set; } = [];
 
     public StopRules Rules { get; set; } = new();
@@ -134,6 +158,15 @@ public sealed class Configuration : IPluginConfiguration
 
     public bool OnlyBossLoot { get; set; }
 
+    /// <summary>What LazyLoot is asked to roll in a duty with others.</summary>
+    public LootRoll Roll { get; set; }
+
+    /// <summary>What to do when another player writes.</summary>
+    public WhenSpokenTo WhenSpokenTo { get; set; } = WhenSpokenTo.TellMe;
+
+    /// <summary>Tireless Navigation turns the camera while something is running.</summary>
+    public bool TurnCamera { get; set; }
+
     /// <summary>How far to go for a coffer that isn't on the path.</summary>
     public int LootWithin { get; set; }
 
@@ -159,6 +192,9 @@ public sealed class Configuration : IPluginConfiguration
 
     /// <summary>Melee jobs stand behind their target when they can.</summary>
     public bool KeepBehind { get; set; } = true;
+
+    /// <summary>Stands where Avarice says that the next attack needs it.</summary>
+    public bool UseAvarice { get; set; } = true;
 
     public Targeting TankTargets { get; set; } = Targeting.HighestMax;
 

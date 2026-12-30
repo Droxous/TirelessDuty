@@ -3,6 +3,7 @@ using Dalamud.Bindings.ImGui;
 using Dalamud.Interface;
 using Dalamud.Interface.Windowing;
 using TirelessDuty.Core;
+using TirelessDuty.Driving;
 using TirelessDuty.Game;
 
 namespace TirelessDuty.UI;
@@ -56,7 +57,7 @@ internal sealed class Overlay : Window
         if (session.IsRunning)
         {
             if (this.ui.IconButton("stop", FontAwesomeIcon.Stop, "Stop", Theme.Danger))
-                session.Stop("Stopped.");
+                session.Stop(Session.ByPlayer);
             ImGui.SameLine(0, 0);
             if (this.ui.IconButton("pause", session.IsPaused ? FontAwesomeIcon.Play : FontAwesomeIcon.Pause, session.IsPaused ? "Go on" : "Pause"))
                 session.Pause(!session.IsPaused);

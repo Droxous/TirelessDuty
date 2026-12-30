@@ -43,6 +43,9 @@ internal sealed record SessionOptions
 /// <summary>Works through a plan: queues, plays, leaves, tidies up and goes on. Framework thread only.</summary>
 internal sealed class Session : IDisposable
 {
+    /// <summary>The reason when the player stops it, who doesn't have to be told about that.</summary>
+    public const string ByPlayer = "Stopped.";
+
     /// <summary>The offers to be raised.</summary>
     private static readonly uint[] RaiseStatuses = [148, 1140];
 
@@ -62,6 +65,8 @@ internal sealed class Session : IDisposable
     private readonly BossMod bossMod;
     private readonly Rotation rotation;
     private readonly RunHistory history;
+    private readonly Messenger messenger;
+    private readonly LazyLoot lazyLoot = new();
     private readonly DutyFinder finder = new();
     private readonly World world;
     private readonly Character character;
@@ -73,7 +78,19 @@ internal sealed class Session : IDisposable
     private PlanEntry? entry;
     private QueueMachine? queue;
     private bool submitted;
+    private DateTime queuedAt;
     private DateTime enteredAt;
+    private int waited;
+
+    /// <summary>The job and what it had earned when the duty began.</summary>
+    private (uint Job, long Experience) before;
+
+    /// <summary>For leveling with all jobs: the gearsets that didn't work.</summary>
+    private readonly HashSet<int> unfit = [];
+    private bool turnsCamera;
+
+    /// <summary>Whether the player got a message about the end already.</summary>
+    private bool wasTold;
     private int? firstStep;
 
     /// <summary>The path to use in this duty instead of the best one.</summary>
@@ -109,9 +126,10 @@ internal sealed class Session : IDisposable
     private string? lastProblem;
     private PathRecorder? learning;
 
-    public Session(Configuration config, Catalog catalog, PathLibrary paths, Navigation navigation, BossMod bossMod, Rotation rotation, RunHistory history)
+    public Session(Configuration config, Catalog catalog, PathLibrary paths, Navigation navigation, BossMod bossMod, Rotation rotation, RunHistory history, Messenger messenger)
     {
         this.config = config;
+        this.messenger = messenger;
         this.history = history;
         this.catalog = catalog;
         this.paths = paths;
@@ -162,8 +180,10 @@ internal sealed class Session : IDisposable
 
     public Team Team { get; }
 
-    /// <summary>What happened, the latest last.</summary>
-    public List<(DateTime Time, string Text)> Log { get; } = [];
+    public LogBook Log { get; } = new();
+
+    /// <summary>When it was started the last time, by the clock of the log.</summary>
+    public DateTime StartedAt { get; private set; }
 
     /// <summary>Why this list can't be started, or null.</summary>
     public string? FindProblem(IReadOnlyList<PlanEntry> entries)
@@ -180,7 +200,10 @@ internal sealed class Session : IDisposable
         {
             if (candidate is { IsRoulette: true, OnlyForBonus: true } && !Catalog.HasBonus((byte)candidate.Id))
                 continue;
-            if (this.catalog.FindProblem(candidate) is { } reason)
+            // With all jobs done there is nothing to do, which is no problem.
+            if (candidate is { IsLeveling: true, AllJobs: true } && Catalog.NextJob(candidate) is null)
+                continue;
+            if (this.catalog.FindProblem(this.catalog.Fit(candidate)) is { } reason)
                 return reason;
         }
 
@@ -297,6 +320,7 @@ internal sealed class Session : IDisposable
         // A single chore of the leader is nobody else's business.
         if (this.plan is { Entries.Count: > 0 })
             this.Team.Send(TeamTopic.Stop);
+        var isWorthTelling = !this.wasTold && reason != ByPlayer && this.plan is { Entries.Count: > 0 } && !this.options.IsMember && !this.options.Bare;
         // Only a queue that was started from here.
         if (this.Stage == Stage.Queueing && this.submitted && DutyFinder.State is not (ClientQueue.None or ClientQueue.InContent))
             DutyFinder.Withdraw();
@@ -306,6 +330,8 @@ internal sealed class Session : IDisposable
         this.Status = reason;
         this.Write(reason);
         Svc.Chat.Print(reason, "Tireless Duty");
+        if (isWorthTelling)
+            this.messenger.Send(reason);
     }
 
     public void Pause(bool on)
@@ -420,8 +446,13 @@ internal sealed class Session : IDisposable
         this.startedAs = Svc.PlayerState.ContentId;
         this.plan = new RunPlan(entries, rules, DateTime.UtcNow);
         this.lastProblem = null;
-        this.Log.Clear();
+        this.unfit.Clear();
+        this.wasTold = false;
+        this.StartedAt = DateTime.Now;
         this.Write("Started");
+        this.turnsCamera = this.config.TurnCamera;
+        if (this.turnsCamera)
+            this.navigation.TurnCamera(true);
     }
 
     private void Prepare()
@@ -445,6 +476,8 @@ internal sealed class Session : IDisposable
             return;
         }
 
+        if (!this.options.IsMember)
+            next = this.catalog.Fit(next, this.unfit);
         if (this.Team.Role == TeamRole.Leader && (next.IsLeveling || next.Mode is not (EntryMode.Matched or EntryMode.Unrestricted)))
         {
             this.Skip(next, "A team can only play with a real or an unrestricted party.");
@@ -461,8 +494,16 @@ internal sealed class Session : IDisposable
         if (!this.options.IsMember && this.catalog.FindProblem(next) is { } problem)
         {
             // The rest of the list may still work.
-            this.Skip(next, problem);
+            this.Refuse(next, problem);
             return;
+        }
+
+        if (next is { Mode: EntryMode.Crucible, Favorites.Length: > 0 } && next.Favorites != this.config.Crucible.List)
+        {
+            if (this.config.Crucible.Use(next.Favorites))
+                this.Write($"Using the list {next.Favorites}");
+            else
+                this.Write($"There is no list {next.Favorites} for the Crucible anymore, so {this.config.Crucible.List} stays in use.", true);
         }
 
         if (next.Gearset > 0 && !Gearsets.IsWorn(next.Gearset))
@@ -490,6 +531,7 @@ internal sealed class Session : IDisposable
         });
         if (this.Team.Role == TeamRole.Leader)
             this.Team.Enter(next);
+        this.queuedAt = DateTime.UtcNow;
         this.Write($"Queueing for {this.catalog.Name(next)}");
         this.Go(Stage.Queueing);
     }
@@ -497,9 +539,11 @@ internal sealed class Session : IDisposable
     /// <summary>The duty for the level the character has now. Null when there is none, or when something has to happen first.</summary>
     private PlanEntry? ResolveLeveling(PlanEntry leveling)
     {
-        if (leveling.UntilLevel > 0 && Player.Level >= leveling.UntilLevel)
+        if (leveling.UntilLevel > 0 && Player.Level >= Math.Min(leveling.UntilLevel, Player.MostLevel))
         {
-            this.plan!.Complete();
+            // With all jobs the next one was chosen for its level, so this is only a moment until the game shows it.
+            if (!leveling.AllJobs)
+                this.plan!.Complete();
             return null;
         }
 
@@ -522,7 +566,7 @@ internal sealed class Session : IDisposable
             x => this.catalog.IsUnlocked(x) && this.paths.Find(x.TerritoryId) is not null);
         if (best is null)
         {
-            this.Skip(leveling, "No duty for this level is unlocked and has a path.");
+            this.Refuse(leveling, "No duty for this level is unlocked, has a path and fits the gear.");
             return null;
         }
 
@@ -538,7 +582,7 @@ internal sealed class Session : IDisposable
             var problem = this.work?.Problem;
             this.work = null;
             if (problem is not null)
-                this.Skip(reason, problem);
+                this.Refuse(reason, problem);
             this.Go(Stage.Preparing);
         };
         this.Go(Stage.Errand);
@@ -570,7 +614,7 @@ internal sealed class Session : IDisposable
             if (current.Problem is { } problem)
             {
                 this.lastProblem = problem;
-                this.Write($"{this.chore.Title}: {problem}");
+                this.Write($"{this.chore.Title}: {problem}", true);
             }
 
             this.work = null;
@@ -592,7 +636,7 @@ internal sealed class Session : IDisposable
         this.chore = next;
         if (next.FindProblem() is { } reason)
         {
-            this.Write($"{next.Title}: {reason}");
+            this.Write($"{next.Title}: {reason}", true);
             this.chore = null;
             return;
         }
@@ -617,8 +661,12 @@ internal sealed class Session : IDisposable
         }
 
         this.DoChores(ChoreTime.After, () => this.Stop(reason));
-        if (!this.options.Bare)
-            this.chores.Enqueue(new EndChore(this.config));
+        if (this.options.Bare)
+            return;
+        this.chores.Enqueue(new EndChore(this.config));
+        // The game may be closed by then.
+        this.wasTold = true;
+        this.messenger.Send(reason);
     }
 
     private void Queue()
@@ -726,6 +774,8 @@ internal sealed class Session : IDisposable
             return;
         }
 
+        this.RollLoot();
+        this.bossMod.UpdatePositional();
         this.Observe();
         this.driver!.Update();
         this.bossMod.SetMoving(Player.InCombat && this.Drive != DriveMode.HandsOff && !this.navigation.IsWalking);
@@ -733,7 +783,7 @@ internal sealed class Session : IDisposable
         if (this.driver.Problem is not { } problem)
             return;
 
-        this.Write(problem);
+        this.Write(problem, true);
         if (this.mode == EntryMode.Matched)
         {
             // Nobody is left behind because of a path.
@@ -784,6 +834,9 @@ internal sealed class Session : IDisposable
         this.rotation.Start();
         this.bossMod.Start(Player.Role, this.config);
         this.enteredAt = DateTime.UtcNow;
+        this.waited = this.queuedAt == default ? 0 : (int)(this.enteredAt - this.queuedAt).TotalSeconds;
+        this.queuedAt = default;
+        this.before = (Player.JobId, Player.Experience);
 
         // A member only ever walks where the leader does.
         var given = this.options.IsMember ? course : this.givenPath?.TerritoryId == duty.TerritoryId ? this.givenPath : null;
@@ -864,7 +917,15 @@ internal sealed class Session : IDisposable
             this.Team.Lead(duty.TerritoryId, null);
         this.Drive = DriveMode.HandsOff;
         this.driver = new HandsOffDriver(reason);
-        Notify(reason);
+        Messenger.Show(reason);
+        this.messenger.Send(reason);
+    }
+
+    /// <summary>What drops for a party has to be rolled on.</summary>
+    private void RollLoot()
+    {
+        if (this.mode is EntryMode.Matched or EntryMode.Unrestricted)
+            this.lazyLoot.Update(this.config.Roll);
     }
 
     /// <summary>Returns true while the character can't do anything.</summary>
@@ -882,7 +943,7 @@ internal sealed class Session : IDisposable
             this.deaths++;
             this.deadSince = DateTime.UtcNow;
             this.navigation.Stop();
-            this.Write("Defeated");
+            this.Write("Defeated", true);
         }
 
         // The path has to know where it happened.
@@ -921,6 +982,7 @@ internal sealed class Session : IDisposable
             return;
         }
 
+        this.RollLoot();
         var waited = DateTime.UtcNow - this.stageSince;
         if (this.options.Loot && Player.IsReady && waited < TimeSpan.FromSeconds(40) && this.character.OpenLastCoffers())
         {
@@ -991,6 +1053,9 @@ internal sealed class Session : IDisposable
     {
         ItemLevel = Player.ItemLevel,
         IsRested = Player.IsRested,
+        HasWeeklyTomestones = Player.WeeklyTomestones is { Most: > 0 } week && week.Have >= week.Most,
+        MostLevel = Player.MostLevel,
+        HasJobToLevel = x => Catalog.NextJob(x, this.unfit) is not null,
         CountItem = Bags.Count,
         KnowsSpell = BlueMagic.Knows,
         IsCollected = this.ChoreBook.Glamour.HasAllOf,
@@ -1006,13 +1071,16 @@ internal sealed class Session : IDisposable
             {
                 At = DateTime.UtcNow,
                 Seconds = (int)(DateTime.UtcNow - this.enteredAt).TotalSeconds,
+                Waited = this.waited,
                 Duty = duty.Id,
+                Roulette = this.entry is { IsRoulette: true } roulette ? roulette.Id : 0,
                 Name = duty.Name,
                 Mode = this.mode,
                 Job = Player.JobId,
                 Level = Player.Level,
                 ItemLevel = Player.ItemLevel,
                 Deaths = this.deaths,
+                Experience = this.before.Job == Player.JobId ? Math.Max(Player.Experience - this.before.Experience, 0) : 0,
                 Success = success,
                 Character = Svc.PlayerState.CharacterName,
             });
@@ -1035,7 +1103,21 @@ internal sealed class Session : IDisposable
     {
         this.plan!.Skip();
         this.lastProblem = problem;
-        this.Write($"Left out {this.catalog.Name(refused)}: {problem}");
+        this.Write($"Left out {this.catalog.Name(refused)}: {problem}", true);
+    }
+
+    /// <summary>With all jobs only the one of the moment is left out.</summary>
+    private void Refuse(PlanEntry refused, string problem)
+    {
+        if (refused is not { IsLeveling: true, AllJobs: true, Gearset: > 0 })
+        {
+            this.Skip(refused, problem);
+            return;
+        }
+
+        this.unfit.Add(refused.Gearset);
+        this.lastProblem = problem;
+        this.Write($"Left out gearset {refused.Gearset}: {problem}", true);
     }
 
     private void RunFailed(string problem)
@@ -1044,7 +1126,7 @@ internal sealed class Session : IDisposable
         this.plan!.Finish(false);
         this.runsWithTeam++;
         this.lastProblem = problem;
-        this.Write(problem);
+        this.Write(problem, true);
         this.EndRun();
         this.DoChores(this.HasMore() ? ChoreTime.Between : ChoreTime.Never, () => this.Go(Stage.Preparing));
     }
@@ -1077,7 +1159,7 @@ internal sealed class Session : IDisposable
             this.config.DisabledPaths.Add(file);
             this.config.Save();
             this.Write("Learned the way. Switch it on under Paths to use it.");
-            Notify($"Learned the way through {this.Duty?.Name}. Switch it on under Paths to use it.");
+            Messenger.Show($"Learned the way through {this.Duty?.Name}. Switch it on under Paths to use it.");
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
@@ -1115,6 +1197,10 @@ internal sealed class Session : IDisposable
         this.chore = null;
         this.chores.Clear();
         this.afterwards = null;
+        this.queuedAt = default;
+        if (this.turnsCamera)
+            this.navigation.TurnCamera(false);
+        this.turnsCamera = false;
     }
 
     private void Go(Stage stage)
@@ -1134,17 +1220,9 @@ internal sealed class Session : IDisposable
 
     private void OnRecommenced(IDutyStateEventArgs args) => this.driver?.Restart();
 
-    private void Write(string text)
+    private void Write(string text, bool isProblem = false)
     {
-        this.Log.Add((DateTime.Now, text));
+        this.Log.Add(DateTime.Now, text, isProblem);
         Svc.Log.Information(text);
     }
-
-    private static void Notify(string text) =>
-        Svc.Notifications.AddNotification(new Dalamud.Interface.ImGuiNotification.Notification
-        {
-            Title = "Tireless Duty",
-            Content = text,
-            InitialDuration = TimeSpan.FromSeconds(12),
-        });
 }

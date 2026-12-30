@@ -27,6 +27,12 @@ internal sealed class Catalog
     private readonly Dictionary<uint, uint> instances = [];
     private readonly Dictionary<byte, RouletteInfo> roulettes = [];
 
+    /// <summary>The quest that opens each duty, by its instance.</summary>
+    private readonly Dictionary<uint, uint> openers = [];
+
+    /// <summary>The place of each roulette in the list of bonuses for a role.</summary>
+    private readonly Dictionary<byte, int> bonuses = [];
+
     public Catalog()
     {
         var dawn = Svc.Data.GetExcelSheet<DawnContent>();
@@ -86,6 +92,7 @@ internal sealed class Catalog
             if (row.RowId is 0 or > byte.MaxValue || name.Length == 0 || !row.IsInDutyFinder || row.IsPvP || row.IsGoldSaucer)
                 continue;
 
+            this.bonuses[(byte)row.RowId] = (int)row.ContentRouletteRoleBonus.RowId;
             var members = row.ContentMemberType.Value;
             this.roulettes[(byte)row.RowId] = new RouletteInfo((byte)row.RowId, name)
             {
@@ -96,6 +103,12 @@ internal sealed class Catalog
                 Healers = members.HealersPerParty,
                 Order = row.SortKey,
             };
+        }
+
+        foreach (var row in Svc.Data.GetExcelSheet<Quest>())
+        {
+            if (row.InstanceContentUnlock.RowId != 0)
+                this.openers.TryAdd(row.InstanceContentUnlock.RowId, row.RowId);
         }
 
         this.Duties = [.. this.duties.Values.OrderBy(x => x.Kind).ThenBy(x => x.RequiredLevel).ThenBy(x => x.Order)];
@@ -113,7 +126,7 @@ internal sealed class Catalog
     public RouletteInfo? Roulette(uint id) => id <= byte.MaxValue ? this.roulettes.GetValueOrDefault((byte)id) : null;
 
     public string Name(PlanEntry entry) => entry.IsLeveling
-        ? $"{(entry.Mode == EntryMode.Trust ? "Trust leveling" : "Leveling")}{(entry.UntilLevel > 0 ? $" to {entry.UntilLevel}" : "")}"
+        ? $"{(entry.Mode == EntryMode.Trust ? "Trust leveling" : "Leveling")}{(entry.AllJobs ? " of all jobs" : "")}{(entry.UntilLevel > 0 ? $" to {entry.UntilLevel}" : "")}"
         : (entry.IsRoulette ? this.Roulette(entry.Id)?.Name : this.Duty(entry.Id)?.Name) ?? "Unknown duty";
 
     /// <summary>Counts from 0, in the window of the variant dungeons.</summary>
@@ -129,6 +142,37 @@ internal sealed class Catalog
         DutyKind.Lesson or DutyKind.Crucible => true,
         _ => !this.instances.TryGetValue(duty.Id, out var instance) || UIState.IsInstanceContentUnlocked(instance),
     };
+
+    /// <summary>The quest that has to be done for it, or null when it isn't known.</summary>
+    public Quest? OpenerOf(DutyInfo duty)
+    {
+        var quest = duty.Kind == DutyKind.Variant ? this.quests.GetValueOrDefault(duty.Id) :
+            this.instances.TryGetValue(duty.Id, out var instance) ? this.openers.GetValueOrDefault(instance) : 0;
+        return quest == 0 ? null : Svc.Data.GetExcelSheet<Quest>().GetRowOrDefault(quest);
+    }
+
+    /// <summary>The role that gets a bonus in this roulette now.</summary>
+    public RoleNeed NeedFor(byte roulette) => DutyFinder.NeedFor(this.bonuses.GetValueOrDefault(roulette));
+
+    /// <summary>Adds the gearset to an entry that leaves the choice open. It stays as it is when nothing fits better.</summary>
+    /// <param name="unfit">Gearsets that didn't work.</param>
+    public PlanEntry Fit(PlanEntry entry, IReadOnlySet<int>? unfit = null)
+    {
+        if (entry is { IsLeveling: true, AllJobs: true })
+            return NextJob(entry, unfit) is { } set ? entry with { Gearset = set.Gearset } : entry;
+        if (entry is { IsRoulette: true, AsNeeded: true } && this.Roulette(entry.Id) is { } roulette)
+        {
+            return JobChoice.ForRole(Gearsets.Sets(), this.NeedFor(roulette.Id), roulette.RequiredLevel, roulette.RequiredItemLevel, Gearsets.Current) is { } fitting
+                ? entry with { Gearset = fitting.Gearset }
+                : entry;
+        }
+
+        return entry;
+    }
+
+    /// <summary>The next job for leveling with all of them, or null when all are done.</summary>
+    public static JobSet? NextJob(PlanEntry entry, IReadOnlySet<int>? unfit = null) =>
+        JobChoice.ForLeveling(Gearsets.Sets().Where(x => unfit?.Contains(x.Gearset) != true), Math.Min(entry.UntilLevel > 0 ? entry.UntilLevel : int.MaxValue, Player.MostLevel), entry.Order, Gearsets.Current);
 
     /// <summary>The lessons for the job the character has now.</summary>
     public static IReadOnlyList<int> LessonsFor(uint job, int level)

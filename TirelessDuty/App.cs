@@ -12,6 +12,7 @@ namespace TirelessDuty;
 internal sealed class App : IDisposable
 {
     private readonly Endpoints endpoints;
+    private readonly Attention attention;
 
     public App()
     {
@@ -23,7 +24,10 @@ internal sealed class App : IDisposable
         this.Rotation = new Rotation(this.Config);
         this.Profiles = new Profiles(this.Config);
         this.History = new RunHistory(Path.Combine(Svc.PluginInterface.GetPluginConfigDirectory(), "runs.jsonl"));
-        this.Session = new Session(this.Config, this.Catalog, this.Paths, this.Navigation, this.BossMod, this.Rotation, this.History);
+        this.Messenger = new Messenger(this.Config);
+        this.Session = new Session(this.Config, this.Catalog, this.Paths, this.Navigation, this.BossMod, this.Rotation, this.History, this.Messenger);
+        this.attention = new Attention(this.Config, this.Session, this.Messenger);
+        this.TimedStart = new TimedStart(this);
         this.endpoints = new Endpoints(this);
         Svc.Framework.Update += this.OnUpdate;
         Svc.ClientState.Login += this.OnLogin;
@@ -51,6 +55,12 @@ internal sealed class App : IDisposable
     public Rotation Rotation { get; }
 
     public Session Session { get; }
+
+    public Messenger Messenger { get; }
+
+    public Quests Quests { get; } = new();
+
+    public TimedStart TimedStart { get; }
 
     /// <summary>A path that the player records by hand.</summary>
     public PathRecorder? Recorder { get; private set; }
@@ -104,7 +114,7 @@ internal sealed class App : IDisposable
         foreach (var roulette in this.Catalog.Roulettes)
         {
             var entry = PlanEntry.Roulette(roulette.Id);
-            if (this.Config.Plan.Contains(entry) || !Catalog.HasBonus(roulette.Id) || this.Catalog.FindProblem(entry) is not null)
+            if (this.Config.Plan.Any(x => x.IsRoulette && x.Id == roulette.Id) || !Catalog.HasBonus(roulette.Id) || this.Catalog.FindProblem(entry) is not null)
                 continue;
             this.Config.Plan.Add(entry);
             added++;
@@ -146,7 +156,9 @@ internal sealed class App : IDisposable
         Svc.Framework.Update -= this.OnUpdate;
         Rendering.Hide(false);
         this.endpoints.Dispose();
+        this.attention.Dispose();
         this.Session.Dispose();
+        this.Messenger.Dispose();
         this.Rotation.Dispose();
         this.BossMod.Dispose();
         this.Navigation.Dispose();
@@ -157,6 +169,7 @@ internal sealed class App : IDisposable
         try
         {
             this.Session.Update();
+            this.TimedStart.Update();
             Rendering.Hide(this.Config.HideWorld && this.Session is { IsRunning: true, IsPaused: false });
             if (this.Recorder is { } recorder && Player.InDuty && !Player.IsLoading)
                 recorder.Observe(this.Session.Look());

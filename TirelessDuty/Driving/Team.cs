@@ -120,10 +120,10 @@ internal sealed class Team(Configuration config) : IDisposable
     {
         if (this.server is null)
             return;
-        // Until they say something new, nobody is free anymore.
+        // A gearset is the leader's own business. Until they say something new, nobody is free anymore.
         this.states.Clear();
         this.course = null;
-        this.server.Send(new TeamMessage(TeamTopic.Enter) { Entry = entry });
+        this.server.Send(new TeamMessage(TeamTopic.Enter) { Entry = entry with { Gearset = 0 } });
     }
 
     /// <summary>Tells the others which path the leader walks in this duty, or that it doesn't walk one.</summary>

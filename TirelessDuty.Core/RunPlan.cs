@@ -31,6 +31,9 @@ public sealed class StopRules
     /// <summary>Leaves duties out once everything that drops there is collected.</summary>
     public bool OnlyMissing { get; set; }
 
+    /// <summary>Stops once this week's tomestones are earned.</summary>
+    public bool WeeklyTomestones { get; set; }
+
     /// <summary>Starts over after the last entry.</summary>
     public bool Repeat { get; set; }
 
@@ -45,6 +48,14 @@ public sealed record PlanFacts(DateTime Now, int Level, int FreeSlots, Func<byte
     public int ItemLevel { get; init; }
 
     public bool IsRested { get; init; } = true;
+
+    public bool HasWeeklyTomestones { get; init; }
+
+    /// <summary>What the player's version of the game allows.</summary>
+    public int MostLevel { get; init; } = int.MaxValue;
+
+    /// <summary>For leveling with all jobs: whether one is left that can still grow.</summary>
+    public Func<PlanEntry, bool> HasJobToLevel { get; init; } = _ => false;
 
     public Func<uint, int> CountItem { get; init; } = _ => 0;
 
@@ -71,6 +82,9 @@ public sealed class RunPlan(IReadOnlyList<PlanEntry> entries, StopRules rules, D
 
     public IReadOnlyList<PlanEntry> Entries => entries;
 
+    /// <summary>The one whose turn it is, or null at the end.</summary>
+    public PlanEntry? Current => this.current < entries.Count ? entries[this.current] : null;
+
     public int RunsLeft(int index) => this.left[index];
 
     public PlanChoice Next(PlanFacts facts)
@@ -92,6 +106,8 @@ public sealed class RunPlan(IReadOnlyList<PlanEntry> entries, StopRules rules, D
             return Stop($"You reached item level {facts.ItemLevel}.");
         if (rules.OnlyRested && !facts.IsRested)
             return Stop("There is no rested experience left.");
+        if (rules.WeeklyTomestones && facts.HasWeeklyTomestones)
+            return Stop("This week's tomestones are earned.");
         if (Reached(rules.Items, rules.AllItems, x => facts.CountItem(x.Id) >= x.Count))
             return Stop("You have the items you wanted.");
         if (Reached(rules.Spells, rules.AllSpells, facts.KnowsSpell))
@@ -141,7 +157,7 @@ public sealed class RunPlan(IReadOnlyList<PlanEntry> entries, StopRules rules, D
             this.Completed++;
             this.failuresInARow = 0;
             // Leveling ends with the level, and not with a number of runs.
-            if (this.current < this.left.Length && entries[this.current] is not { IsLeveling: true, UntilLevel: > 0 })
+            if (this.current < this.left.Length && !entries[this.current].EndsWithLevel)
                 this.left[this.current]--;
         }
         else
@@ -155,7 +171,8 @@ public sealed class RunPlan(IReadOnlyList<PlanEntry> entries, StopRules rules, D
         entry is { IsRoulette: true, OnlyForBonus: true } && !facts.HasBonus((byte)entry.Id) ||
         rules.OnlyMissing && entry is { IsRoulette: false, IsLeveling: false } && facts.IsCollected(entry.Id) ||
         // After a change of the gearset the level is another one, so that is looked at once the character wears it.
-        entry is { IsLeveling: true, UntilLevel: > 0, Gearset: 0 } && facts.Level >= entry.UntilLevel;
+        entry is { IsLeveling: true, AllJobs: false, UntilLevel: > 0, Gearset: 0 } && facts.Level >= Math.Min(entry.UntilLevel, facts.MostLevel) ||
+        entry is { IsLeveling: true, AllJobs: true } && !facts.HasJobToLevel(entry);
 
     private static bool Reached<T>(List<T> goals, bool all, Func<T, bool> reached) => goals.Count > 0 && (all ? goals.All(reached) : goals.Any(reached));
 
