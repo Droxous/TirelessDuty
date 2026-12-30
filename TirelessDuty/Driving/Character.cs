@@ -67,7 +67,13 @@ internal sealed partial class Character(Navigation navigation, BossMod bossMod, 
     {
         if (World.Enemies(radius).FirstOrDefault() is not { } enemy)
             return false;
+        this.Attack(enemy);
+        return true;
+    }
 
+    /// <summary>Goes there and hits it once. The rest is up to whoever fights.</summary>
+    public void Attack(IBattleNpc enemy)
+    {
         if (Svc.Targets.Target?.GameObjectId != enemy.GameObjectId)
             Svc.Targets.Target = enemy;
         if (navigation.WalkTo(enemy.Position, enemy.HitboxRadius + Reach - 0.5f) == WalkState.Arrived && DateTime.UtcNow >= this.nextAttack)
@@ -75,8 +81,6 @@ internal sealed partial class Character(Navigation navigation, BossMod bossMod, 
             this.nextAttack = DateTime.UtcNow + Again;
             UseGeneral(AutoAttack);
         }
-
-        return true;
     }
 
     public void Target(uint baseId)

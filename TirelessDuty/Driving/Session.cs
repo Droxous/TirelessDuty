@@ -253,6 +253,9 @@ internal sealed class Session : IDisposable
             return "You are in a duty. Leave it first, or let Tireless Duty play it from here.";
         foreach (var candidate in entries)
         {
+            if (!this.bossMod.IsAvailable && this.catalog.Duty(candidate.Id) is { Kind: DutyKind.Lesson } lesson && candidate.Mode == EntryMode.Lesson &&
+                Lessons.KindOf(lesson.TerritoryId) == LessonKind.Tactical)
+                return $"{lesson.Name} is only about dodging, which needs Tireless Boss or BossMod.";
             if (candidate is { IsRoulette: true, OnlyForBonus: true } && !Catalog.HasBonus((byte)candidate.Id))
                 continue;
             // With all jobs done there is nothing to do, which is no problem.
@@ -995,7 +998,7 @@ internal sealed class Session : IDisposable
             return;
 
         // The ring at the entrance is closed until everyone is there.
-        if (!this.IsOpen())
+        if (this.driver is not LessonDriver && !this.IsOpen())
         {
             this.Status = "Waiting for the duty to start";
             return;
@@ -1014,7 +1017,7 @@ internal sealed class Session : IDisposable
         if (this.Recovers() || this.AvoidsDanger())
             return;
         this.driver!.Update();
-        this.bossMod.SetMoving(Player.InCombat && this.Drive != DriveMode.HandsOff && !this.navigation.IsWalking);
+        this.bossMod.SetMoving(this.driver is LessonDriver lesson ? lesson.IsDodging && !this.navigation.IsWalking : Player.InCombat && this.Drive != DriveMode.HandsOff && !this.navigation.IsWalking);
         this.Status = this.driver.Status;
         if (this.driver.Problem is not { } problem)
             return;
@@ -1088,7 +1091,7 @@ internal sealed class Session : IDisposable
         this.bagsBefore = Bags.Counts();
         this.tomestonesBefore = Player.WeeklyTomestones;
         this.Write($"Entered {duty.Name}");
-        this.rotation.Start();
+        this.rotation.Start(duty.Kind == DutyKind.Lesson);
         this.bossMod.Start(Player.Role, this.config);
         this.enteredAt = DateTime.UtcNow;
         this.waited = this.queuedAt == default ? 0 : (int)(this.enteredAt - this.queuedAt).TotalSeconds;
@@ -1122,6 +1125,10 @@ internal sealed class Session : IDisposable
                 this.Drive = DriveMode.Path;
                 this.driver = new CrucibleDriver(this.config.Crucible, duty, path?.Path, style, this.world, this.character, this.navigation, this.options.Leave,
                     () => this.completed = true);
+                break;
+            case var _ when duty.Kind == DutyKind.Lesson:
+                this.Drive = DriveMode.Arena;
+                this.driver = new LessonDriver(duty.TerritoryId, this.world, this.character, this.navigation, this.rotation, this.bossMod, () => this.completed = true);
                 break;
             case DriveMode.Path:
                 var runner = new PathRunner(new PathCursor(path!.Path, style), isTeam ? this.Team.Pace() : null, notes);
@@ -1339,6 +1346,8 @@ internal sealed class Session : IDisposable
             return;
         }
 
+        if (this.Duty?.Kind == DutyKind.Lesson && (this.character.AnswerReward(true) || GameUi.AdvanceDialogue()))
+            return;
         this.RollLoot();
         if (this.AvoidsDanger())
             return;
@@ -1622,7 +1631,8 @@ internal sealed class Session : IDisposable
 
     private void OnCompleted(IDutyStateEventArgs args)
     {
-        if (this.Stage == Stage.InDuty)
+        // A lesson is only done once its reward is taken.
+        if (this.Stage == Stage.InDuty && this.driver is not LessonDriver)
             this.completed = true;
     }
 
