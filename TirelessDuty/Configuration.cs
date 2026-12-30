@@ -119,6 +119,14 @@ public sealed class Configuration : IPluginConfiguration
 
     public Home Home { get; set; } = Home.Inn;
 
+    public EndAction AtTheEnd { get; set; }
+
+    /// <summary>Whether that stays for the next time, too.</summary>
+    public bool KeepEndAction { get; set; }
+
+    /// <summary>One of the sounds of the chat, or zero.</summary>
+    public int EndSound { get; set; }
+
     public bool AnswerForAutoDuty { get; set; } = true;
 
     public bool OthersMayMatch { get; set; }

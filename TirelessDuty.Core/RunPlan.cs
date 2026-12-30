@@ -11,6 +11,26 @@ public sealed class StopRules
 
     public int FreeSlots { get; set; } = 5;
 
+    /// <summary>The average of what is worn.</summary>
+    public int ItemLevel { get; set; }
+
+    /// <summary>Stops once there is no rested experience left.</summary>
+    public bool OnlyRested { get; set; }
+
+    /// <summary>Stops once the bags hold this many of something.</summary>
+    public List<ItemGoal> Items { get; set; } = [];
+
+    /// <summary>Whether all of the items are needed, and not just one.</summary>
+    public bool AllItems { get; set; }
+
+    /// <summary>The blue magic to learn, by its row in the game's list.</summary>
+    public List<uint> Spells { get; set; } = [];
+
+    public bool AllSpells { get; set; } = true;
+
+    /// <summary>Leaves duties out once everything that drops there is collected.</summary>
+    public bool OnlyMissing { get; set; }
+
     /// <summary>Starts over after the last entry.</summary>
     public bool Repeat { get; set; }
 
@@ -18,7 +38,21 @@ public sealed class StopRules
     public int Runs { get; set; }
 }
 
-public sealed record PlanFacts(DateTime Now, int Level, int FreeSlots, Func<byte, bool> HasBonus);
+public sealed record ItemGoal(uint Id, int Count);
+
+public sealed record PlanFacts(DateTime Now, int Level, int FreeSlots, Func<byte, bool> HasBonus)
+{
+    public int ItemLevel { get; init; }
+
+    public bool IsRested { get; init; } = true;
+
+    public Func<uint, int> CountItem { get; init; } = _ => 0;
+
+    public Func<uint, bool> KnowsSpell { get; init; } = _ => false;
+
+    /// <summary>Whether everything that drops in a duty is collected.</summary>
+    public Func<uint, bool> IsCollected { get; init; } = _ => false;
+}
 
 /// <summary>What comes next. Without an entry the plan is over, for the reason given.</summary>
 public readonly record struct PlanChoice(PlanEntry? Entry, string Reason);
@@ -53,6 +87,15 @@ public sealed class RunPlan(IReadOnlyList<PlanEntry> entries, StopRules rules, D
             return Stop("The time is up.");
         if (rules.FreeSlots > 0 && facts.FreeSlots < rules.FreeSlots)
             return Stop($"The bags have only {facts.FreeSlots} free slots.");
+
+        if (rules.ItemLevel > 0 && facts.ItemLevel >= rules.ItemLevel)
+            return Stop($"You reached item level {facts.ItemLevel}.");
+        if (rules.OnlyRested && !facts.IsRested)
+            return Stop("There is no rested experience left.");
+        if (Reached(rules.Items, rules.AllItems, x => facts.CountItem(x.Id) >= x.Count))
+            return Stop("You have the items you wanted.");
+        if (Reached(rules.Spells, rules.AllSpells, facts.KnowsSpell))
+            return Stop("You learned the spells you wanted.");
 
         // Twice, so that a list that starts over is looked at from the beginning too.
         for (var round = 0; round < 2; round++)
@@ -110,8 +153,11 @@ public sealed class RunPlan(IReadOnlyList<PlanEntry> entries, StopRules rules, D
 
     private bool IsDone(PlanEntry entry, PlanFacts facts) =>
         entry is { IsRoulette: true, OnlyForBonus: true } && !facts.HasBonus((byte)entry.Id) ||
+        rules.OnlyMissing && entry is { IsRoulette: false, IsLeveling: false } && facts.IsCollected(entry.Id) ||
         // After a change of the gearset the level is another one, so that is looked at once the character wears it.
         entry is { IsLeveling: true, UntilLevel: > 0, Gearset: 0 } && facts.Level >= entry.UntilLevel;
+
+    private static bool Reached<T>(List<T> goals, bool all, Func<T, bool> reached) => goals.Count > 0 && (all ? goals.All(reached) : goals.Any(reached));
 
     private static PlanChoice Stop(string reason) => new(null, reason);
 }

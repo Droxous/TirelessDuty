@@ -3,8 +3,6 @@ using Dalamud.Game.ClientState.Objects.Enums;
 using Dalamud.Game.ClientState.Objects.Types;
 using FFXIVClientStructs.FFXIV.Client.Game;
 using FFXIVClientStructs.FFXIV.Client.Game.Control;
-using FFXIVClientStructs.FFXIV.Client.System.String;
-using FFXIVClientStructs.FFXIV.Client.UI;
 using TirelessDuty.Core;
 using TirelessDuty.Game;
 using TirelessDuty.Plugins;
@@ -84,7 +82,7 @@ internal sealed class Character(Navigation navigation, BossMod bossMod, Rotation
 
     public void SetDodging(bool on) => bossMod.Allow(on);
 
-    public void WalkForward(bool on) => SendGameCommand(on ? "/automove on" : "/automove off");
+    public void WalkForward(bool on) => GameChat.Send(on ? "/automove on" : "/automove off");
 
     public void Jump() => UseGeneral(JumpAction);
 
@@ -92,7 +90,7 @@ internal sealed class Character(Navigation navigation, BossMod bossMod, Rotation
     {
         // Those of plugins first. What is left belongs to the game: the allowed ones are actions and gestures.
         if (PathCommands.IsAllowed(command) && !Svc.Commands.ProcessCommand(command) && IsGameCommand(command))
-            SendGameCommand(command);
+            GameChat.Send(command);
     }
 
     public bool AnswerYesNo(bool yes) => GameUi.Answer(yes);
@@ -123,17 +121,4 @@ internal sealed class Character(Navigation navigation, BossMod bossMod, Rotation
 
     private static bool IsGameCommand(string command) =>
         command.Trim().Split(' ')[0].ToLowerInvariant() is "/ac" or "/action" or "/bow" or "/ebow" or "/kneel" or "/respect";
-
-    private static unsafe void SendGameCommand(string command)
-    {
-        var text = Utf8String.FromString(command);
-        try
-        {
-            UIModule.Instance()->ProcessChatBoxEntry(text);
-        }
-        finally
-        {
-            text->Dtor(true);
-        }
-    }
 }
