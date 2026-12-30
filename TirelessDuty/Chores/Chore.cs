@@ -16,6 +16,9 @@ internal abstract class Chore
     /// <summary>Why it can't be done at all, for example because something isn't unlocked or installed. Null when it can.</summary>
     public virtual string? FindProblem() => null;
 
+    /// <summary>Whether the player is logged out for a while.</summary>
+    public virtual bool ChangesCharacter => false;
+
     /// <summary>Whether there is anything to do. Asked again right before it starts.</summary>
     public abstract bool IsNeeded();
 

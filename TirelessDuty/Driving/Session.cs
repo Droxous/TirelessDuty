@@ -164,8 +164,7 @@ internal sealed class Session : IDisposable
             return "Something is running already.";
         if (Player.InDuty || !Player.IsLoggedIn)
             return "That isn't possible here.";
-        if (this.ChoreBook[kind] is not { } wanted)
-            return "Tireless Duty can't do that yet.";
+        var wanted = this.ChoreBook[kind];
         if (wanted.FindProblem() is { } problem)
             return problem;
         if (!wanted.IsNeeded())
@@ -214,7 +213,7 @@ internal sealed class Session : IDisposable
         if (!this.IsRunning)
             return;
 
-        if (!Svc.ClientState.IsLoggedIn)
+        if (!Svc.ClientState.IsLoggedIn && this.chore is not { ChangesCharacter: true })
         {
             this.Stop("Stopped, because you logged out.");
             return;
@@ -298,7 +297,7 @@ internal sealed class Session : IDisposable
 
         if (next.Gearset > 0 && !Gearsets.IsWorn(next.Gearset))
         {
-            this.StartErrand(ChangeGearset(next.Gearset), $"Changing to gearset {next.Gearset}", next);
+            this.StartErrand(this.errands.Wear(next.Gearset), $"Changing to gearset {next.Gearset}", next);
             return;
         }
 
@@ -336,7 +335,7 @@ internal sealed class Session : IDisposable
         {
             if (this.entrances.Scions.Count == 0)
             {
-                this.StartErrand(this.entrances.ReadScions(), "Looking at the levels of the Scions", leveling);
+                this.StartErrand(Step.Do(this.entrances.ReadScions()), "Looking at the levels of the Scions", leveling);
                 return null;
             }
 
@@ -355,27 +354,15 @@ internal sealed class Session : IDisposable
         return PlanEntry.Duty(best.Id, leveling.Mode);
     }
 
-    private static IEnumerable<Step> ChangeGearset(int number)
+    private void StartErrand(Step step, string status, PlanEntry reason)
     {
-        for (var i = 0; i < 5 && !Gearsets.IsWorn(number); i++)
-        {
-            yield return Step.Until(() => Player.IsReady, 30, "You are busy with something else.");
-            Gearsets.Wear(number);
-            yield return Step.Until(() => Gearsets.IsWorn(number), 4);
-        }
-
-        if (!Gearsets.IsWorn(number))
-            throw new RoutineException($"The game didn't let you change to gearset {number}.");
-        yield return Step.Wait(1);
-    }
-
-    private void StartErrand(IEnumerable<Step> steps, string status, PlanEntry reason)
-    {
-        this.work = new Routine(steps);
+        this.work = new Routine([step]);
         this.Status = status;
         this.afterwards = () =>
         {
-            if (this.work?.Problem is { } problem)
+            var problem = this.work?.Problem;
+            this.work = null;
+            if (problem is not null)
                 this.Skip(reason, problem);
             this.Go(Stage.Preparing);
         };
@@ -409,6 +396,7 @@ internal sealed class Session : IDisposable
             }
 
             this.work = null;
+            this.chore = null;
         }
 
         if (Player.IsLoading || !Player.IsReady)

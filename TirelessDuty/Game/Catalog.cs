@@ -10,6 +10,8 @@ internal sealed class Catalog
 {
     private const byte InstanceContentLink = 1;
 
+    public static bool IsQuestDone(uint quest) => QuestManager.IsQuestComplete(quest);
+
     /// <summary>The missions of a squadron, in the order of its window. The zero is one that has no dungeon of its own here.</summary>
     private static readonly uint[] SquadronMissions = [1245, 1039, 1041, 1042, 1330, 1331, 0, 160, 349, 362, 188, 1064, 1066, 430, 510];
 

@@ -2,6 +2,7 @@ using Dalamud.Configuration;
 using TirelessDuty.Chores;
 using TirelessDuty.Core;
 using TirelessDuty.Driving;
+using TirelessDuty.Plugins;
 
 namespace TirelessDuty;
 
@@ -75,6 +76,42 @@ public sealed class Configuration : IPluginConfiguration
 
     /// <summary>Commands of other plugins, one after the other.</summary>
     public List<string> Commands { get; set; } = [];
+
+    public GearSource GearFrom { get; set; }
+
+    /// <summary>The gearset to open coffers with. Zero keeps the one that is worn.</summary>
+    public int CofferGearset { get; set; }
+
+    /// <summary>Items that stay closed.</summary>
+    public HashSet<uint> KeptCoffers { get; set; } = [];
+
+    public DesynthRules Desynth { get; set; } = new();
+
+    public bool DesynthArmoury { get; set; }
+
+    public DeliverWith DeliverWith { get; set; }
+
+    /// <summary>Uses the Grand Company's aetheryte tickets.</summary>
+    public bool UseTickets { get; set; }
+
+    public int SellCardsFrom { get; set; } = 1;
+
+    public ShopCurrency ShopWith { get; set; } = ShopCurrency.Tomestones;
+
+    /// <summary>The city with the summoning bell to use. Zero is the one at home.</summary>
+    public uint BellTerritory { get; set; }
+
+    public Home BellHome { get; set; } = Home.Inn;
+
+    /// <summary>In minutes. A retainer who is back that soon is waited for.</summary>
+    public int RetainerWait { get; set; }
+
+    public MultiMode OthersDo { get; set; } = MultiMode.Everything;
+
+    public List<Consumable> Consumables { get; set; } = [];
+
+    /// <summary>In minutes. With less left of it, something is eaten again.</summary>
+    public int ConsumeBelow { get; set; } = 20;
 
     public int BreakSeconds { get; set; } = 60;
 

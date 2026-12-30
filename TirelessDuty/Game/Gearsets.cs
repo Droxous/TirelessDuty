@@ -7,21 +7,31 @@ internal static unsafe class Gearsets
 {
     private const int Most = 100;
 
+    /// <summary>The items of a gearset by their place, zero for an empty one. High quality adds 1000000.</summary>
+    public static uint[] ItemsOf(int number)
+    {
+        var items = Module->GetGearset(number - 1)->Items;
+        var ids = new uint[items.Length];
+        for (var i = 0; i < ids.Length; i++)
+            ids[i] = items[i].ItemId;
+        return ids;
+    }
+
     private static RaptureGearsetModule* Module => RaptureGearsetModule.Instance();
 
     /// <summary>The number of the one that is worn, or zero.</summary>
-    public static int Worn => Module->CurrentGearsetIndex + 1;
+    public static int Current => Module->CurrentGearsetIndex + 1;
 
     public static bool Exists(int number) => number is > 0 and <= Most && Module->IsValidGearset(number - 1);
 
-    public static bool IsWorn(int number) => Worn == number && Player.JobId == JobOf(number);
+    public static bool IsWorn(int number) => Current == number && Player.JobId == JobOf(number);
 
     public static uint JobOf(int number) => Exists(number) ? Module->GetGearset(number - 1)->ClassJob : 0u;
 
     public static void Wear(int number) => Module->EquipGearset(number - 1);
 
     /// <summary>Saves what is worn now to the gearset that is worn.</summary>
-    public static bool Save() => Exists(Worn) && Module->UpdateGearset(Worn - 1) >= 0;
+    public static bool Save() => Exists(Current) && Module->UpdateGearset(Current - 1) >= 0;
 
     public static List<(int Number, uint Job, string Name)> All()
     {

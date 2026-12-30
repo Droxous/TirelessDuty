@@ -69,4 +69,11 @@ internal sealed class World(BossMod bossMod) : IPathWorld
         var here = Player.Position;
         return objects.OrderByDescending(x => x.IsTargetable).ThenBy(x => Vector3.Distance(x.Position, here)).FirstOrDefault();
     }
+
+    /// <summary>The closest object that does this when it is used.</summary>
+    public static unsafe uint? FindByEvent(uint eventId) => Closest(Svc.Objects.Where(x =>
+    {
+        var handler = ((FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject*)x.Address)->EventHandler;
+        return x.IsTargetable && handler != null && handler->Info.EventId.Id == eventId;
+    }))?.BaseId;
 }
