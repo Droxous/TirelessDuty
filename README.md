@@ -15,10 +15,13 @@ Tireless Duty is part of [Aethervault](https://github.com/Droxous/Aethervault), 
 
 ## What it does
 
-- **Queues** for dungeons, trials, raids, alliance raids, guildhests and roulettes. It checks what came up before it accepts: a duty or party setting you didn't ask for is declined. If you leave the queue yourself, it stops.
+- **Queues** for dungeons, trials, raids, alliance raids, guildhests and roulettes. It checks what came up before it accepts: a duty or party setting you didn't ask for is declined. If you leave the queue yourself, it stops. Up to five duties on the list with real players are asked for at once, and whichever is ready first is played.
+- **Uses the wait**: chores and a crafting list of Artisan in the queue. From your own runs it shows at what time of the day and with which role the queue is shortest.
 - **Enters everything else too**: Duty Support, Trust, squadron missions, variant dungeons, the Hall of the Novice and the Crucible of the Unbroken.
 - **Watches the Party Finder** for a duty, and tells you when a party fits: by free slot, players, loot rule, item level or words in the comment. You join one with a click, never by itself. Names and comments of others are only shown.
-- **Works through a list**, with a number of runs, a gearset and a route for each entry. *Leveling* always takes the best dungeon for your level, if you like with all your jobs: together or one by one. *Add today's roulettes* puts every roulette on it that still has its bonus. A roulette can change to your best gearset with the role in need.
+- **Works through a list**, with a number of runs, a gearset and a route for each entry. *Leveling* always takes the dungeon that gave you the most experience for your time, or the best one for your level while you have no runs yet, if you like with all your jobs: together or one by one. *Add today's roulettes* puts every roulette on it that still has its bonus. A roulette can change to your best gearset with the role in need.
+- **Has goals**: a level for a job, a number of tomestones or an item from a duty. It picks the duties, says about how long that takes, and stops when it is done. The *This week* page shows what is left of weekly tomestones, Wondrous Tails and the challenge log.
+- **Dresses you for the next dungeon** while leveling: with better gear from your bags, and from vendors if you allow it, up to a limit of gil.
 - **Tells how long it takes**, from your own runs before, and can start by itself at a time of the day. Duties with real players are left out then.
 - **Stops when you want**: at a level or item level, after a time or a number of runs, with certain items or blue magic spells, when the rested bonus is used up, when this week's tomestones are earned, or when your bags are full. Then it can play a sound, log out, close the game, shut the computer down or start AutoRetainer.
 - **Plays** depending on the duty and your role:
@@ -28,12 +31,15 @@ Tireless Duty is part of [Aethervault](https://github.com/Droxous/Aethervault), 
 | NPCs or unrestricted, with a path | leads along the path |
 | Trial or raid without a path | walks to the boss and fights |
 | Real party, any role but tank | follows the tank, also through doors, and opens coffers |
-| Real party, tank in a dungeon with a path | leads, and waits for whoever falls behind |
+| Real party, tank in a dungeon with a path | leads, and waits for whoever falls behind, for the healer's mana and until everyone is alive. If you like, it pulls more while the healer copes |
 | Real party, tank in a dungeon without a path | you walk, it fights |
 
 - **Learns paths.** While it follows a party through a dungeon it has no path for, it writes the way down. You can also record one yourself.
 - **Does chores** before, between and after runs: repairs (yourself or at a mender), better gear, coffers, materia, desynthesis, Grand Company deliveries, Triple Triad cards, armoire and glamour dresser, retainers, food and potions, going home, and commands of other plugins such as `/junkaway desynth`.
-- **Gets out of trouble**: it notices when it doesn't get anywhere, goes back a few steps, has the map rebuilt, and gives up with a reason instead of running against a wall.
+- **Gets out of trouble**: it notices when it doesn't get anywhere, goes back a few steps, has the map rebuilt, and gives up with a reason instead of running against a wall. Where a path has no way on, it goes around or leaves out the step, and remembers what worked.
+- **Learns from defeats**: it notes what defeated you and where, and the next time it rests before that place and is more careful there.
+- **Checks itself**: the *Check* page tells what is missing, and a test run plays one dungeon and reports what worked.
+- **Speaks** English, German, French, Spanish and Japanese. The translations haven't been checked by native speakers.
 - **Opens what is locked**: it shows the quest that opens a duty, and lets Tireless do it.
 - **Calls you** when somebody writes to you, and through your own Discord server when the list is done or you are needed. Names and messages aren't sent.
 - **Keeps a history** of your runs, with times and experience for each duty, a log, and **profiles** of all settings, also one for each character.
@@ -50,8 +56,10 @@ All of them need the same password. It isn't sent, but what follows isn't encryp
 |---|---|
 | **Tireless Navigation** | walking. Required |
 | **Tireless** | runs its dungeons here without a change, as long as AutoDuty isn't installed, and does the quests that open a duty |
+| **Tireless Boss** | dodging, telling when it is safe to walk on, and what defeated you |
 | **JunkAway** | tidying up between runs |
 | BossMod or BossModReborn | dodging |
+| Artisan | crafting in the queue |
 | Wrath Combo or Rotation Solver | fighting |
 | Avarice | knowing where the next attack wants you to stand |
 | LazyLoot | rolling on the loot of a party |
@@ -93,11 +101,8 @@ A path can only send commands for your own actions, a few gestures, and the plug
 | `flag` | walks to the flag on the map |
 | `target` | copies the number of your target, for a path |
 | `overlay`, `board` | the small window (also `overlay lock` and `overlay plain`), the map of the Crucible |
-| `duties`, `party`, `chores`, `paths`, `history`, `log`, `settings` | opens that page |
-
-## Not there
-
-The windows are in English only. AutoDuty also has other languages.
+| `check`, `check run` | the check, and a test run |
+| `goals`, `week`, `duties`, `party`, `chores`, `paths`, `history`, `log`, `settings` | opens that page |
 
 ## Before you use it with real players
 
@@ -124,6 +129,9 @@ Automation is against the terms of FFXIV, and accounts have been banned for it. 
 ```
 dotnet build -c Release
 dotnet test TirelessDuty.Core.Tests
+dotnet run --project tools/Texts
 ```
+
+The last one says which texts have no translation in `TirelessDuty/Languages` yet. Those are shown in English.
 
 `TirelessDuty.Core` knows nothing about the game, so it can be tested. `TirelessDuty` is the plugin. Whatever is merged into `main` becomes a release with the next version, and Aethervault offers it in the game within about an hour. For a bigger step, raise the version in `TirelessDuty.csproj`.
