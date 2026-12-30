@@ -10,9 +10,11 @@ using TirelessDuty.Game;
 namespace TirelessDuty.UI;
 
 /// <summary>What is going on, and the list of what comes next.</summary>
-internal sealed class RunPage(App app, Widgets ui, Action openDuties)
+internal sealed class RunPage(App app, Widgets ui, Action openDuties, Action openLog)
 {
     private string? soundProblem;
+    private Forecast? forecast;
+    private DateTime forecastAt;
     private readonly Picker items = new(ui, () => Svc.Data.GetExcelSheet<Lumina.Excel.Sheets.Item>().Select(x => (x.RowId, x.Name.ExtractText())));
     private readonly Picker spells = new(ui, () => BlueMagic.Spells.Select(x => (x.Id, $"{x.Number}. {x.Name}")));
 
@@ -40,6 +42,8 @@ internal sealed class RunPage(App app, Widgets ui, Action openDuties)
         this.DrawList();
         ui.SectionTitle("When to stop");
         this.DrawRules();
+        ui.SectionTitle("When to start by itself");
+        this.DrawTimer();
         ui.SectionTitle("When everything is done");
         this.DrawEnd();
         this.DrawLog();
@@ -65,7 +69,7 @@ internal sealed class RunPage(App app, Widgets ui, Action openDuties)
         if (session.IsRunning)
         {
             if (ui.Button("stop", FontAwesomeIcon.Stop, "Stop", Theme.Danger))
-                session.Stop("Stopped.");
+                session.Stop(Session.ByPlayer);
             ImGui.SameLine();
             if (ui.Button("pause", session.IsPaused ? FontAwesomeIcon.Play : FontAwesomeIcon.Pause, session.IsPaused ? "Go on" : "Pause"))
                 session.Pause(!session.IsPaused);
@@ -74,6 +78,8 @@ internal sealed class RunPage(App app, Widgets ui, Action openDuties)
                 ImGui.SameLine();
                 ImGui.AlignTextToFramePadding();
                 Widgets.Text($"{plan.Completed} done, {plan.Failed} failed", Theme.Muted);
+                if (!app.Config.Rules.Repeat)
+                    this.DrawForecast(plan.Entries.Select((x, i) => (x, plan.RunsLeft(i))));
             }
 
             return;
@@ -93,10 +99,36 @@ internal sealed class RunPage(App app, Widgets ui, Action openDuties)
         if (ui.Button("daily", FontAwesomeIcon.CalendarDay, "Add today's roulettes") && app.AddDailyRoulettes() == 0)
             Svc.Chat.Print("There is no roulette with a bonus left that you can queue for now.", "Tireless Duty");
         ui.Tooltip("Puts every roulette on the list that you can queue for and that still has its daily bonus. They are played with real players.");
+        if (app.TimedStart.IsWaiting)
+        {
+            ImGui.SameLine();
+            if (ui.Button("notNow", FontAwesomeIcon.Hourglass, $"Starts in {app.TimedStart.SecondsLeft} s. Not now", Theme.Warning))
+                app.TimedStart.Cancel();
+        }
+
         if (problem is not null && app.Config.Plan.Count > 0)
             Widgets.Wrapped(problem, Theme.Warning);
+        if (!app.Config.Rules.Repeat)
+            this.DrawForecast(app.Config.Plan.Select(x => (x, Math.Max(x.Runs, 1))));
         if (app.Config.Plan.Any(x => x.Mode == EntryMode.Matched))
             Widgets.Wrapped("The list has duties with real players. Stay at the keyboard: they notice when nobody is there.", Theme.Warning);
+    }
+
+    private void DrawForecast(IEnumerable<(PlanEntry Entry, int Runs)> left)
+    {
+        // Going through the whole history on every frame would be a waste.
+        if (DateTime.UtcNow - this.forecastAt > TimeSpan.FromSeconds(2))
+        {
+            this.forecast = Forecast.Of(left, app.History.Runs);
+            this.forecastAt = DateTime.UtcNow;
+        }
+
+        if (this.forecast is { Time.TotalMinutes: >= 1 } known)
+        {
+            var more = known.IsOpen || known.Unknown > 0 ? ", and what isn't known yet" : "";
+            Widgets.Text($"Usually takes {(known.Time.TotalHours >= 1 ? $"{(int)known.Time.TotalHours} h " : "")}{known.Time.Minutes} min{more}", Theme.Muted);
+            ui.Tooltip("From your last runs of the same duties, with the time in the queue but without the chores in between.");
+        }
     }
 
     private void DrawPlugins()
@@ -134,7 +166,7 @@ internal sealed class RunPage(App app, Widgets ui, Action openDuties)
             ImGui.TableNextRow();
             ImGui.TableNextColumn();
             ImGui.AlignTextToFramePadding();
-            var isCurrent = app.Session.IsRunning && ReferenceEquals(app.Session.Entry, entry);
+            var isCurrent = app.Session.IsRunning && ReferenceEquals(app.Session.Plan?.Current, entry);
             Widgets.Text(app.Catalog.Name(entry), isCurrent ? Theme.Accent : Theme.Text);
 
             ImGui.TableNextColumn();
@@ -152,6 +184,15 @@ internal sealed class RunPage(App app, Widgets ui, Action openDuties)
                 }
 
                 ui.Tooltip("Left out once today's bonus is earned");
+                ImGui.SameLine();
+                var asNeeded = entry.AsNeeded;
+                if (ImGui.Checkbox("role in need", ref asNeeded))
+                {
+                    plan[i] = plan[i] with { AsNeeded = asNeeded, Gearset = 0 };
+                    app.ConfigChanged();
+                }
+
+                ui.Tooltip("Changes to your best gearset with the role that gets the extra reward at that moment. When none fits, you stay as you are");
             }
 
             else if (entry.IsLeveling)
@@ -160,11 +201,38 @@ internal sealed class RunPage(App app, Widgets ui, Action openDuties)
                 ImGui.SetNextItemWidth(90 * app.Scale);
                 if (ImGui.InputInt("##until", ref until, 1, 10))
                 {
-                    plan[i] = entry with { UntilLevel = Math.Clamp(until, 0, 100) };
+                    plan[i] = entry with { UntilLevel = Math.Clamp(until, entry.AllJobs ? Leveling.FirstLevel + 1 : 0, 100) };
                     app.ConfigChanged();
                 }
 
                 ui.Tooltip("Goes on until this level. Zero counts the runs instead");
+                if (entry.AllJobs)
+                {
+                    ImGui.SameLine();
+                    var isOneByOne = entry.Order == JobOrder.HighestFirst;
+                    if (ImGui.Checkbox("one by one", ref isOneByOne))
+                    {
+                        plan[i] = plan[i] with { Order = isOneByOne ? JobOrder.HighestFirst : JobOrder.LowestFirst };
+                        app.ConfigChanged();
+                    }
+
+                    ui.Tooltip("On: finishes one job after the other, starting with the highest. Off: always the lowest job, so that all grow together");
+                }
+            }
+            else if (entry.Mode == EntryMode.Crucible)
+            {
+                ImGui.SetNextItemWidth(130 * app.Scale);
+                using var lists = ImRaii.Combo("##list", entry.Favorites.Length == 0 ? "List in use" : entry.Favorites);
+                if (lists)
+                {
+                    foreach (var name in app.Config.Crucible.ListNames.Prepend("").ToList())
+                    {
+                        if (!ImGui.Selectable(name.Length == 0 ? "List in use" : name, name == entry.Favorites))
+                            continue;
+                        plan[i] = entry with { Favorites = name };
+                        app.ConfigChanged();
+                    }
+                }
             }
             else if (entry.Mode == EntryMode.Variant)
             {
@@ -180,7 +248,7 @@ internal sealed class RunPage(App app, Widgets ui, Action openDuties)
             }
 
             ImGui.TableNextColumn();
-            if (entry is not { IsLeveling: true, UntilLevel: > 0 })
+            if (!entry.EndsWithLevel)
             {
                 var runs = entry.Runs;
                 ImGui.SetNextItemWidth(90 * app.Scale);
@@ -194,7 +262,9 @@ internal sealed class RunPage(App app, Widgets ui, Action openDuties)
             }
 
             ImGui.TableNextColumn();
-            if (ui.IconButton("gear", FontAwesomeIcon.Tshirt, entry.Gearset == 0 ? "Change the gearset before it" : $"Gearset {entry.Gearset}. Click to change", entry.Gearset == 0 ? null : Theme.Accent))
+            if (entry.AllJobs || entry.AsNeeded)
+                Widgets.Text("best", Theme.Faint);
+            else if (ui.IconButton("gear", FontAwesomeIcon.Tshirt, entry.Gearset == 0 ? "Change the gearset before it" : $"Gearset {entry.Gearset}. Click to change", entry.Gearset == 0 ? null : Theme.Accent))
                 ImGui.OpenPopup("gearset");
             using (var popup = ImRaii.Popup("gearset"))
             {
@@ -248,6 +318,13 @@ internal sealed class RunPage(App app, Widgets ui, Action openDuties)
         Number("is the item level to reach", rules.ItemLevel, 999, x => rules.ItemLevel = x);
         this.Toggle("Without rested experience", rules.OnlyRested, x => rules.OnlyRested = x, "Stops once there is no rested experience left.");
         this.Toggle("Leave out what is collected", rules.OnlyMissing, x => rules.OnlyMissing = x, "Skips a duty once you have all the glamour that drops there. GlamourLog has to be installed.");
+        this.Toggle("With this week's tomestones", rules.WeeklyTomestones, x => rules.WeeklyTomestones = x, "Stops once you have as many limited tomestones as you can get in a week.");
+        if (Player.WeeklyTomestones is { Most: > 0 } week)
+        {
+            ImGui.SameLine();
+            Widgets.Text($"{week.Have} of {week.Most}", Theme.Faint);
+        }
+
         this.DrawItemGoals(rules);
         if (Player.JobId == BlueMage || rules.Spells.Count > 0)
             this.DrawSpellGoals(rules);
@@ -290,6 +367,42 @@ internal sealed class RunPage(App app, Widgets ui, Action openDuties)
             this.Change(() => rules.Spells.Add(picked));
         if (rules.Spells.Count > 1)
             this.Toggle("All of these spells", rules.AllSpells, x => rules.AllSpells = x, "Off: one of them is enough.");
+    }
+
+    private void DrawTimer()
+    {
+        var timer = app.Config.Timer;
+        this.Toggle("Start the list every day", timer.On, x => timer.On = x,
+            "When you are in the game and nothing else is going on. You get a warning half a minute before. Duties with real players are left out, since nobody may be at the keyboard.");
+        if (!timer.On)
+            return;
+        ui.Number("hour", timer.Minute / 60, 0, 23, x => this.Change(() => timer.Minute = (x * 60) + (timer.Minute % 60)));
+        ImGui.SameLine();
+        ui.Number("minute", timer.Minute % 60, 0, 59, x => this.Change(() => timer.Minute = (timer.Minute / 60 * 60) + x));
+        ImGui.SameLine();
+        if (ui.Button("reset", FontAwesomeIcon.Sun, "After the daily reset"))
+            this.Change(() => timer.Minute = StartTimer.DailyReset(TimeZoneInfo.Local, DateTime.Today));
+        ui.Tooltip("When the daily bonuses come back, by the clock of this computer.");
+        foreach (var day in Enum.GetValues<DayOfWeek>())
+        {
+            if (day != DayOfWeek.Sunday)
+                ImGui.SameLine();
+            if (!ui.Chip(day.ToString()[..3], null, timer.Days.Count == 0 || timer.Days.Contains(day), Theme.Accent))
+                continue;
+            this.Change(() =>
+            {
+                // An empty choice stands for all of them.
+                if (timer.Days.Count == 0)
+                    timer.Days = [.. Enum.GetValues<DayOfWeek>()];
+                if (!timer.Days.Remove(day))
+                    timer.Days.Add(day);
+                if (timer.Days.Count == 7)
+                    timer.Days = [];
+            });
+        }
+
+        if (app.Config.Plan.Count > 0 && TimedStart.Entries(app.Config.Plan).Count == 0)
+            Widgets.Wrapped("Everything on the list is with real players, so there is nothing to start by itself.", Theme.Warning);
     }
 
     private void DrawEnd()
@@ -339,17 +452,22 @@ internal sealed class RunPage(App app, Widgets ui, Action openDuties)
 
     private void DrawLog()
     {
-        if (app.Session.Log.Count == 0)
+        // Everything before belongs to an earlier start.
+        var lines = app.Session.Log.Lines.SkipWhile(x => x.Time < app.Session.StartedAt).ToList();
+        if (lines.Count == 0)
             return;
         ui.SectionTitle("What happened");
         if (ui.Button("copy", FontAwesomeIcon.Copy, "Copy"))
-            ImGui.SetClipboardText(string.Join(Environment.NewLine, app.Session.Log.Select(x => $"{x.Time:HH:mm:ss} {x.Text}")));
+            ImGui.SetClipboardText(string.Join(Environment.NewLine, lines));
         ui.Tooltip("Everything since the start, for example to ask for help. More details are in the Dalamud log (/xllog).");
-        foreach (var (time, text) in app.Session.Log.AsEnumerable().Reverse().Take(50))
+        ImGui.SameLine();
+        if (ui.Button("log", FontAwesomeIcon.List, "Open the log"))
+            openLog();
+        foreach (var line in lines.AsEnumerable().Reverse().Take(15))
         {
-            Widgets.Text($"{time:HH:mm}", Theme.Faint);
+            Widgets.Text($"{line.Time:HH:mm}", Theme.Faint);
             ImGui.SameLine();
-            Widgets.Wrapped(text, Theme.Muted);
+            Widgets.Wrapped(line.Text, line.IsProblem ? Theme.Warning : Theme.Muted);
         }
     }
 }

@@ -103,8 +103,22 @@ public sealed record PlanEntry
     /// <summary>For leveling: goes on until this level, however many runs it takes.</summary>
     public int UntilLevel { get; init; }
 
+    /// <summary>For leveling: goes through the jobs of all gearsets, and not just the one that is worn.</summary>
+    public bool AllJobs { get; init; }
+
+    public JobOrder Order { get; init; }
+
+    /// <summary>For a roulette: changes to a gearset with the role that gets the bonus.</summary>
+    public bool AsNeeded { get; init; }
+
+    /// <summary>Ends with a level, and not with a number of runs.</summary>
+    public bool EndsWithLevel => this.IsLeveling && (this.AllJobs || this.UntilLevel > 0);
+
     /// <summary>For a variant dungeon: which of its ways to take. Zero lets the path decide.</summary>
     public int Route { get; init; }
+
+    /// <summary>For the Crucible: the player's own list of familiars and items to use. Empty for the one of the moment.</summary>
+    public string Favorites { get; init; } = "";
 
     /// <summary>The number of the gearset to change to before it, or zero to stay as you are.</summary>
     public int Gearset { get; init; }

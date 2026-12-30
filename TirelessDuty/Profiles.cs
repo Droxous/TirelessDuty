@@ -110,6 +110,7 @@ internal sealed class Profiles
         Copy(read, this.config);
         // What it says to other plugins or to the computer is up to the player.
         this.config.Commands = [];
+        this.config.Timer.On = false;
         this.config.AtTheEnd = Chores.EndAction.Nothing;
         this.Save();
         return null;

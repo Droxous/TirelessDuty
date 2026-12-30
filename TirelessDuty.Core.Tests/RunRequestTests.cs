@@ -25,6 +25,13 @@ public class RunRequestTests
         Assert.Equal(PlanEntry.Duty(id, mode, runs), RunRequest.Read(text, Duties));
 
     [Fact]
+    public void LevelsAllJobs()
+    {
+        Assert.Equal(PlanEntry.Leveling(EntryMode.Trust, 90) with { AllJobs = true }, RunRequest.Read("leveling all trust 90", []));
+        Assert.False(RunRequest.Read("leveling 90", []).AllJobs);
+    }
+
+    [Fact]
     public void LevelsUntilALevel()
     {
         Assert.Equal(PlanEntry.Leveling(EntryMode.Trust, 90), RunRequest.Read("leveling trust 90", Duties));

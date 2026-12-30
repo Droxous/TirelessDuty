@@ -36,7 +36,12 @@ internal sealed class BossMod : IDisposable
 
     private readonly Dictionary<uint, bool> modules = [];
     private readonly HashSet<string> disabled = [];
+    private const string AvariceData = "Avarice.PositionalStatus";
+
     private string? previous;
+    private string positional = "Any";
+    private bool usesAvarice;
+    private uint[]? avarice;
     private bool isOn;
     private bool isMoving;
     private bool mayMove;
@@ -68,8 +73,30 @@ internal sealed class BossMod : IDisposable
         this.isOn = this.isMoving = this.mayMove = true;
         var range = role is JobRole.Ranged or JobRole.Healer ? config.FarRange : config.MeleeRange;
         Ipc.Ask(() => this.set.InvokeFunc(PresetName, Distance, "range", range.ToString("0.#", CultureInfo.InvariantCulture)), false);
-        if (role == JobRole.Melee && config.KeepBehind)
-            Ipc.Ask(() => this.set.InvokeFunc(PresetName, Positional, "Positional", "Rear"), false);
+        this.usesAvarice = role == JobRole.Melee && config.UseAvarice && Ipc.IsLoaded("Avarice");
+        this.positional = "Any";
+        this.Stand(role == JobRole.Melee && config.KeepBehind && !this.usesAvarice ? "Rear" : "Any");
+    }
+
+    /// <summary>Asks Avarice where the next attack wants the character to stand. To be called all the time in a fight.</summary>
+    public void UpdatePositional()
+    {
+        if (!this.isOn || !this.usesAvarice)
+            return;
+        if (this.avarice is null && !Svc.PluginInterface.TryGetData(AvariceData, out this.avarice))
+            return;
+        this.Stand((this.avarice.Length > 1 ? this.avarice[1] : 0) switch
+        {
+            1 => "Rear",
+            2 => "Flank",
+            _ => "Any",
+        });
+    }
+
+    private void Stand(string where)
+    {
+        if (where != this.positional && Ipc.Ask(() => this.set.InvokeFunc(PresetName, Positional, "Positional", where), false))
+            this.positional = where;
     }
 
     /// <summary>What it knows about one boss, by the name it has there. Comes back on when the duty is over.</summary>
@@ -95,6 +122,12 @@ internal sealed class BossMod : IDisposable
     /// <summary>Gives back the preset that was on before.</summary>
     public void Stop()
     {
+        if (this.avarice is not null)
+        {
+            this.avarice = null;
+            Svc.PluginInterface.RelinquishData(AvariceData);
+        }
+
         foreach (var module in this.disabled.ToList())
             this.SetModule(module, true);
         if (!this.isOn)

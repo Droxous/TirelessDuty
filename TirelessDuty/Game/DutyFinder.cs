@@ -41,6 +41,13 @@ internal sealed unsafe class DutyFinder : IDisposable
 
     public static int PenaltyMinutes => (int)InstanceContent.Instance()->GetPenaltyRemainingInMinutes(0);
 
+    /// <param name="kind">The number that the roulette has in the list of bonuses.</param>
+    public static RoleNeed NeedFor(int kind)
+    {
+        var agent = AgentContentsFinder.Instance();
+        return agent == null ? RoleNeed.Unknown : JobChoice.ReadNeed(System.Runtime.InteropServices.MemoryMarshal.AsBytes(agent->ContentRouletteRoleBonuses), kind);
+    }
+
     private static ContentsFinderQueueInfo* Info => ContentsFinder.Instance()->GetQueueInfo();
 
     public void Submit(PlanEntry entry)

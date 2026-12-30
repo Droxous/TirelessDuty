@@ -23,6 +23,14 @@ public class StopRuleTests
     }
 
     [Fact]
+    public void StopsWithTheWeeklyTomestones()
+    {
+        Assert.NotNull(Next(new StopRules { WeeklyTomestones = true }).Entry);
+        Assert.NotNull(Next(new StopRules(), Facts with { HasWeeklyTomestones = true }).Entry);
+        Assert.Contains("tomestones", Next(new StopRules { WeeklyTomestones = true }, Facts with { HasWeeklyTomestones = true }).Reason);
+    }
+
+    [Fact]
     public void ItemsAndSpellsStopForAnyOrForAll()
     {
         List<ItemGoal> items = [new(1, 20), new(2, 1)];

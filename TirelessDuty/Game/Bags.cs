@@ -51,8 +51,8 @@ internal static unsafe class Bags
         return items;
     }
 
-    /// <summary>What there is of an item, whatever its quality, but without what is worn.</summary>
-    public static int Count(uint id) => Read([.. Own, .. Armoury]).Where(x => x.Id == id).Sum(x => x.Quantity);
+    /// <summary>What there is of an item or a currency, whatever its quality, but without what is worn.</summary>
+    public static int Count(uint id) => Read([.. Own, .. Armoury, InventoryType.Currency, InventoryType.Crystals]).Where(x => x.Id == id).Sum(x => x.Quantity);
 
     public static int CountIn(uint id, bool isHq) => InventoryManager.Instance()->GetInventoryItemCount(id, isHq, false, false);
 

@@ -17,7 +17,7 @@ public static class RunRequest
 
     /// <summary>
     /// The duty comes first, by its name, a part of it or the number of its territory. How to enter it and how many runs may follow.
-    /// "leveling" takes the best duty each time, and then the number is the level to reach.
+    /// "leveling" takes the best duty each time, and then the number is the level to reach. "leveling all" does that with every job.
     /// </summary>
     /// <exception cref="FormatException">It isn't clear what is meant.</exception>
     public static PlanEntry Read(string text, IReadOnlyList<DutyInfo> duties)
@@ -46,10 +46,11 @@ public static class RunRequest
         if (number < 1)
             throw new FormatException("The number has to be at least 1.");
         var name = string.Join(' ', words);
-        if (name.Equals("leveling", StringComparison.OrdinalIgnoreCase))
+        var allJobs = name.Equals("leveling all", StringComparison.OrdinalIgnoreCase);
+        if (allJobs || name.Equals("leveling", StringComparison.OrdinalIgnoreCase))
         {
             return mode is null or EntryMode.Support or EntryMode.Trust
-                ? PlanEntry.Leveling(mode ?? EntryMode.Support, number ?? 0)
+                ? PlanEntry.Leveling(mode ?? EntryMode.Support, number ?? 0) with { AllJobs = allJobs }
                 : throw new FormatException("Leveling works with \"support\" or \"trust\".");
         }
 

@@ -22,6 +22,9 @@ internal sealed class HistoryPage(App app, Widgets ui)
     private (RunFilter Filter, int Count) seen;
     private List<RunRecord> shown = [];
     private RunTotals totals = RunTotals.Of([]);
+    private List<(string Name, RunTotals Totals)> byDuty = [];
+    private List<RunRecord> matching = [];
+    private bool showsDuties;
 
     public static string JobName(uint job) => Svc.Data.GetExcelSheet<ClassJob>().GetRowOrDefault(job)?.Abbreviation.ExtractText() ?? "";
 
@@ -33,7 +36,11 @@ internal sealed class HistoryPage(App app, Widgets ui)
 
         Widgets.Text($"{this.totals.Done} of {this.totals.Runs} done, {this.totals.Deaths} defeats, {Format(this.totals.Time)} in duties", Theme.Text);
         if (this.totals.Done > 0)
-            Widgets.Text($"{Format(this.totals.Average)} on average, {Format(this.totals.Fastest)} at best", Theme.Muted);
+        {
+            var gained = this.totals.Experience > 0 ? $", {this.totals.ExperiencePerHour:N0} experience per hour" : "";
+            Widgets.Text($"{Format(this.totals.Average)} on average, {Format(this.totals.Fastest)} at best{gained}", Theme.Muted);
+        }
+
         ui.Toggle("Write down every duty", app.Config.KeepHistory, x =>
         {
             app.Config.KeepHistory = x;
@@ -48,7 +55,45 @@ internal sealed class HistoryPage(App app, Widgets ui)
             this.sureToClear = !this.sureToClear;
         }
 
-        this.DrawTable();
+        ImGui.SameLine();
+        if (ui.Button("table", FontAwesomeIcon.Copy, "Copy as a table"))
+            ImGui.SetClipboardText(RunTable.Write(this.matching));
+        ui.Tooltip("Everything that is shown here, for Excel and the like. Save it as a .csv file, or paste it.");
+
+        if (ui.Chip("Each run", null, !this.showsDuties, Theme.Accent))
+            this.showsDuties = false;
+        ImGui.SameLine();
+        if (ui.Chip("Each duty", null, this.showsDuties, Theme.Accent))
+            this.showsDuties = true;
+        if (this.showsDuties && this.shown.Count > 0)
+            this.DrawDuties();
+        else
+            this.DrawTable();
+    }
+
+    private void DrawDuties()
+    {
+        using var table = ImRaii.Table("duties", 6, ImGuiTableFlags.RowBg | ImGuiTableFlags.ScrollY | ImGuiTableFlags.SizingFixedFit, ImGui.GetContentRegionAvail());
+        if (!table)
+            return;
+        ImGui.TableSetupScrollFreeze(0, 1);
+        ImGui.TableSetupColumn("Duty", ImGuiTableColumnFlags.WidthStretch);
+        ImGui.TableSetupColumn("Done");
+        ImGui.TableSetupColumn("Average");
+        ImGui.TableSetupColumn("Best");
+        ImGui.TableSetupColumn("Defeats");
+        ImGui.TableSetupColumn("Experience per hour");
+        ImGui.TableHeadersRow();
+        foreach (var (name, sum) in this.byDuty)
+        {
+            ImGui.TableNextRow();
+            Cell(name, Theme.Text);
+            Cell($"{sum.Done} of {sum.Runs}", sum.Done < sum.Runs ? Theme.Warning : Theme.Muted);
+            Cell(sum.Done == 0 ? "" : Format(sum.Average), Theme.Text);
+            Cell(sum.Done == 0 ? "" : Format(sum.Fastest), Theme.Good);
+            Cell(sum.Deaths == 0 ? "" : sum.Deaths.ToString(), Theme.Warning);
+            Cell(sum.Experience == 0 ? "" : sum.ExperiencePerHour.ToString("N0"), Theme.Muted);
+        }
     }
 
     private void DrawFilters()
@@ -102,9 +147,10 @@ internal sealed class HistoryPage(App app, Widgets ui)
         if (this.seen == (this.filter, app.History.Runs.Count))
             return;
         this.seen = (this.filter, app.History.Runs.Count);
-        var matching = app.History.Runs.Where(this.filter.Matches).ToList();
-        this.totals = RunTotals.Of(matching);
-        this.shown = [.. matching.AsEnumerable().Reverse().Take(Most)];
+        this.matching = app.History.Runs.Where(this.filter.Matches).ToList();
+        this.totals = RunTotals.Of(this.matching);
+        this.byDuty = RunTotals.ByDuty(this.matching);
+        this.shown = [.. this.matching.AsEnumerable().Reverse().Take(Most)];
     }
 
     private void DrawTable()

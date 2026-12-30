@@ -1,4 +1,6 @@
 using FFXIVClientStructs.FFXIV.Client.UI.Misc;
+using Lumina.Excel.Sheets;
+using TirelessDuty.Core;
 
 namespace TirelessDuty.Game;
 
@@ -43,6 +45,22 @@ internal static unsafe class Gearsets
         }
 
         return all;
+    }
+
+    /// <summary>All gearsets with the level that their job has now.</summary>
+    public static List<JobSet> Sets()
+    {
+        var jobs = Svc.Data.GetExcelSheet<ClassJob>();
+        var sets = new List<JobSet>();
+        for (var number = 1; number <= Most; number++)
+        {
+            if (!Exists(number))
+                continue;
+            var set = Module->GetGearset(number - 1);
+            sets.Add(new JobSet(number, set->ClassJob, Svc.PlayerState.GetClassJobLevel(jobs.GetRow(set->ClassJob)), set->ItemLevel));
+        }
+
+        return sets;
     }
 
     /// <summary>Every item that is part of any gearset, with 1000000 added when it is of high quality.</summary>
