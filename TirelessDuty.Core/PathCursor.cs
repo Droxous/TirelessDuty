@@ -9,6 +9,9 @@ public sealed record RunStyle(bool Unsynced, bool WallToWall, bool Loot)
     /// <summary>Goes this far off the way for a coffer. Zero only opens those that the path knows.</summary>
     public float LootWithin { get; init; }
 
+    /// <summary>How long the coffer of a boss may take to show up.</summary>
+    public TimeSpan LootPatience { get; init; } = TimeSpan.FromSeconds(5);
+
     /// <summary>Someone who walks but doesn't get anywhere for this long is stuck. Zero never thinks so.</summary>
     public TimeSpan StandsStill { get; init; }
 

@@ -62,6 +62,8 @@ internal sealed class Navigation : IDisposable
     private readonly ICallGateSubscriber<uint, int, bool, int, MovementOptions?, Task> toApartment =
         Svc.PluginInterface.GetIpcSubscriber<uint, int, bool, int, MovementOptions?, Task>(Prefix + "PathToApartment");
 
+    private readonly ICallGateSubscriber<Vector3, Vector3, bool, CancellationToken, Task<float?>> distance =
+        Svc.PluginInterface.GetIpcSubscriber<Vector3, Vector3, bool, CancellationToken, Task<float?>>(Prefix + "GetPathDistance");
     private readonly ICallGateSubscriber<string> status = Gate<string>("GetNavigationStatus");
     private readonly ICallGateSubscriber<uint, Vector3, MovementOptions?, Task<(bool Arrived, uint Territory, Vector3 Position)>> toNearby =
         Svc.PluginInterface.GetIpcSubscriber<uint, Vector3, MovementOptions?, Task<(bool Arrived, uint Territory, Vector3 Position)>>(Prefix + "PathToAllowPartial");
@@ -153,6 +155,10 @@ internal sealed class Navigation : IDisposable
             this.search.GotCloser(here);
         return this.route is null ? WalkState.Failed : WalkState.Walking;
     }
+
+    /// <summary>How long the way to a point is. The result is null when there is none, and so is the task when nobody can tell.</summary>
+    public Task<float?>? Measure(Vector3 point) => !this.IsReady || this.MapStatus() is not null ? null :
+        Ipc.Ask<Task<float?>?>(() => this.distance.InvokeFunc(Game.Player.Position, point, false, CancellationToken.None), null);
 
     /// <summary>In a straight line, without looking at the map.</summary>
     public WalkState WalkStraight(Vector3 point)

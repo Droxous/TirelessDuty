@@ -103,9 +103,14 @@ internal sealed class FakeWorld : IPathWorld, IPathActions
 
     public void RebuildMap() => this.Write("rebuild");
 
-    public bool OpenCoffer(float radius)
+    /// <summary>Coffers that need a longer way than the path has.</summary>
+    public int CoffersFarOff { get; set; }
+
+    public bool OpenCoffer(float radius, bool beside = false)
     {
-        if (this.Coffers == 0)
+        if (this.InCombat)
+            this.Write("coffer in a fight");
+        if (this.Coffers == 0 || beside && this.Coffers <= this.CoffersFarOff)
             return false;
         this.Coffers--;
         this.Write("coffer");

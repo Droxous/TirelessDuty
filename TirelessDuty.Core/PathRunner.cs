@@ -23,7 +23,8 @@ public interface IPathActions
     bool Interact(IReadOnlyList<uint> baseIds);
 
     /// <summary>Opens a closed coffer close by. Returns false when there is none.</summary>
-    bool OpenCoffer(float radius);
+    /// <param name="beside">Whether it only counts when the way to it is short, because the path doesn't lead there.</param>
+    bool OpenCoffer(float radius, bool beside = false);
 
     /// <summary>Lets the navigation look at the surroundings again, because its map must be wrong.</summary>
     void RebuildMap();
@@ -91,13 +92,12 @@ public sealed class PathRunner(PathCursor cursor, IPathPace? pace = null, PathNo
     private static readonly TimeSpan WalkPause = TimeSpan.FromSeconds(2);
     private static readonly TimeSpan CalmAfterBoss = TimeSpan.FromSeconds(3);
     private static readonly TimeSpan NoBoss = TimeSpan.FromSeconds(10);
-    private static readonly TimeSpan CofferLimit = TimeSpan.FromSeconds(15);
+    private static readonly TimeSpan CofferLimit = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan InteractLimit = TimeSpan.FromSeconds(20);
     private static readonly TimeSpan MarkPause = TimeSpan.FromSeconds(0.6);
     private static readonly TimeSpan JumpLimit = TimeSpan.FromSeconds(6);
-    private static readonly TimeSpan BossLootLimit = TimeSpan.FromSeconds(40);
     private const float CofferReach = 10;
-    private const float BossLootReach = 30;
+    private const float BossLootReach = 40;
     private const float Stand = 1;
     private const int WalkTries = 4;
 
@@ -142,7 +142,7 @@ public sealed class PathRunner(PathCursor cursor, IPathPace? pace = null, PathNo
     private TimeSpan? shortcut;
     private uint remembered;
     private int marks;
-    private TimeSpan looted;
+    private readonly BossLoot loot = new(CalmAfterBoss, cursor.Style.LootPatience);
     private Vector3? stoodAt;
     private DateTime stoodSince;
     private int? stuckAt;
@@ -192,6 +192,7 @@ public sealed class PathRunner(PathCursor cursor, IPathPace? pace = null, PathNo
         if (this.WasDead(world, actions))
             return RunnerState.Running;
 
+        this.loot.Observe(cursor.Style.Loot && world.InCombat && world.InBossFight);
         this.Step = this.begun == cursor.Index && !cursor.IsDone ? cursor.Path.Steps[cursor.Index] : cursor.Arrive(world);
         if (pace is not null && !this.started)
         {
@@ -246,6 +247,15 @@ public sealed class PathRunner(PathCursor cursor, IPathPace? pace = null, PathNo
             return RunnerState.Running;
         }
 
+        // The boss may have come while the path was at another step. Its coffers count all the same.
+        if (this.loot.IsDue && !world.InCombat && !this.forward && step.Kind is not (StepKind.Boss or StepKind.JumpTo) &&
+            (step.At is not null || step.Kind is not (StepKind.StopForCombat or StepKind.Rotation or StepKind.Dodging)) &&
+            !this.Loots(now, world, actions))
+        {
+            this.stoodAt = null;
+            return RunnerState.Running;
+        }
+
         if (this.Rests(step, world, passed))
         {
             actions.StopWalking();
@@ -257,8 +267,9 @@ public sealed class PathRunner(PathCursor cursor, IPathPace? pace = null, PathNo
         if (this.spent > StepLimit)
             return this.Fail(actions, $"Step {cursor.Index} took too long.");
 
-        if (!this.walked && step.Kind == StepKind.Move && mayWalk && !world.InCombat && world.IsReady &&
-            cursor.Style is { Loot: true, OnlyBossLoot: false, LootWithin: > 0 and var reach } && actions.OpenCoffer(reach))
+        if (!this.walked && step.At is not null && step.Kind is StepKind.Move or StepKind.Boss or StepKind.Treasure or StepKind.Interact or StepKind.KillInRange &&
+            !this.sawBoss && mayWalk && !world.InCombat && world.IsReady &&
+            cursor.Style is { Loot: true, OnlyBossLoot: false, LootWithin: > 0 and var reach } && actions.OpenCoffer(reach, true))
         {
             this.stoodAt = null;
             return RunnerState.Running;
@@ -368,6 +379,7 @@ public sealed class PathRunner(PathCursor cursor, IPathPace? pace = null, PathNo
             return false;
 
         cursor.ReturnFromDeath();
+        this.loot.Forget();
         this.Reset(actions);
         this.shortcut = TimeSpan.Zero;
         return true;
@@ -551,6 +563,14 @@ public sealed class PathRunner(PathCursor cursor, IPathPace? pace = null, PathNo
                 return this.Interact(step, world, actions);
 
             case StepKind.Treasure:
+                // No coffer opens in a fight, and a path may lead here without stopping for one.
+                if (world.InCombat)
+                {
+                    actions.StopWalking();
+                    this.acting = TimeSpan.Zero;
+                    return false;
+                }
+
                 return !world.IsReady ? this.acting >= CofferLimit : !actions.OpenCoffer(CofferReach) || this.acting >= CofferLimit;
 
             case StepKind.AnswerYesNo:
@@ -719,13 +739,10 @@ public sealed class PathRunner(PathCursor cursor, IPathPace? pace = null, PathNo
 
         if (this.sawBoss)
         {
+            if (cursor.Style.Loot)
+                return this.Loots(now, world, actions);
             this.calm += passed;
-            if (this.calm < CalmAfterBoss)
-                return false;
-            if (!cursor.Style.Loot || this.looted >= BossLootLimit)
-                return true;
-            this.looted += passed;
-            return world.IsReady && !actions.OpenCoffer(BossLootReach);
+            return this.calm >= CalmAfterBoss;
         }
 
         if (!this.walked)
@@ -743,9 +760,23 @@ public sealed class PathRunner(PathCursor cursor, IPathPace? pace = null, PathNo
             return false;
         }
 
+        // Someone else defeated it, or nobody could tell that it was a boss.
+        if (cursor.Style.Loot && actions.OpenCoffer(BossLootReach))
+            return false;
+
         // The boss may take a moment to show up, or is already gone.
         this.calm += passed;
         return this.calm >= NoBoss;
+    }
+
+    /// <summary>Returns true when the coffers of the last boss are open.</summary>
+    private bool Loots(DateTime now, IPathWorld world, IPathActions actions)
+    {
+        var opens = false;
+        var isDone = this.loot.Update(now, world.IsReady, () => opens = actions.OpenCoffer(BossLootReach));
+        if (!opens)
+            actions.StopWalking();
+        return isDone;
     }
 
     private RunnerState Next(IPathActions actions)
@@ -765,7 +796,7 @@ public sealed class PathRunner(PathCursor cursor, IPathPace? pace = null, PathNo
     {
         if (this.forward)
             this.Release(actions);
-        this.spent = this.acting = this.calm = this.looted = this.rested = TimeSpan.Zero;
+        this.spent = this.acting = this.calm = this.rested = TimeSpan.Zero;
         this.stoodAt = null;
         this.walked = this.sawBoss = this.busy = this.touched = this.acted = this.started = false;
         this.begun = null;

@@ -53,7 +53,8 @@ internal sealed class CrucibleDriver : IDriver
     public CrucibleDriver(CrucibleSettings settings, DutyInfo duty, DutyPath? path, RunStyle style, World world, Character character, Navigation navigation, bool leaves, Action finished)
     {
         this.settings = settings;
-        this.style = style;
+        // The chests here are stops on the board, so nothing shows up after a fight.
+        this.style = style with { LootPatience = TimeSpan.Zero };
         this.world = world;
         this.character = character;
         this.navigation = navigation;
