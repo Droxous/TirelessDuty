@@ -60,15 +60,18 @@ internal sealed class Catalog
                 20 when LessonRooms.Contains(row.TerritoryType.RowId) => DutyKind.Lesson,
                 30 when VariantDungeons.Contains(row.TerritoryType.RowId) => DutyKind.Variant,
                 40 => DutyKind.Crucible,
+                21 when DeepDungeonFloors.Find(row.RowId) is not null => DutyKind.DeepDungeon,
                 _ => DutyKind.Other,
             };
-            // The last three have their own ways in.
-            var ownWay = kind is DutyKind.Lesson or DutyKind.Variant or DutyKind.Crucible;
+            // These have their own ways in.
+            var ownWay = kind is DutyKind.Lesson or DutyKind.Variant or DutyKind.Crucible or DutyKind.DeepDungeon;
             if (kind == DutyKind.Other || !ownWay && (row.ContentLinkType != InstanceContentLink || !row.IsInDutyFinder))
                 continue;
 
             if (row.ContentLinkType == InstanceContentLink)
                 this.instances[row.RowId] = row.Content.RowId;
+            if (kind == DutyKind.DeepDungeon)
+                this.quests[row.RowId] = row.UnlockCriteria.RowId;
             this.duties[row.RowId] = new DutyInfo(row.RowId, row.TerritoryType.RowId, char.ToUpperInvariant(name[0]) + name[1..], kind)
             {
                 RequiredLevel = row.ClassJobLevelRequired,
@@ -127,7 +130,8 @@ internal sealed class Catalog
 
     public string Name(PlanEntry entry) => entry.IsLeveling
         ? $"{(entry.Mode == EntryMode.Trust ? "Trust leveling" : "Leveling")}{(entry.AllJobs ? " of all jobs" : "")}{(entry.UntilLevel > 0 ? $" to {entry.UntilLevel}" : "")}"
-        : (entry.IsRoulette ? this.Roulette(entry.Id)?.Name : this.Duty(entry.Id)?.Name) ?? "Unknown duty";
+        : ((entry.IsRoulette ? this.Roulette(entry.Id)?.Name : this.Duty(entry.Id)?.Name) ?? "Unknown duty") +
+          (DeepDungeonFloors.RangeOf(entry) is { } floors && floors.To != floors.From ? $" to floor {floors.To.Last}" : "");
 
     /// <summary>Counts from 0, in the window of the variant dungeons.</summary>
     public static int VariantIndex(DutyInfo duty) => Array.IndexOf(VariantDungeons, duty.TerritoryId);
@@ -138,7 +142,7 @@ internal sealed class Catalog
     /// <summary>What isn't known is left to the game, which says it at the door.</summary>
     public bool IsUnlocked(DutyInfo duty) => duty.Kind switch
     {
-        DutyKind.Variant => !this.quests.TryGetValue(duty.Id, out var quest) || quest == 0 || QuestManager.IsQuestComplete(quest),
+        DutyKind.Variant or DutyKind.DeepDungeon => !this.quests.TryGetValue(duty.Id, out var quest) || quest == 0 || QuestManager.IsQuestComplete(quest),
         DutyKind.Lesson or DutyKind.Crucible => true,
         _ => !this.instances.TryGetValue(duty.Id, out var instance) || UIState.IsInstanceContentUnlocked(instance),
     };
@@ -146,7 +150,7 @@ internal sealed class Catalog
     /// <summary>The quest that has to be done for it, or null when it isn't known.</summary>
     public Quest? OpenerOf(DutyInfo duty)
     {
-        var quest = duty.Kind == DutyKind.Variant ? this.quests.GetValueOrDefault(duty.Id) :
+        var quest = duty.Kind is DutyKind.Variant or DutyKind.DeepDungeon ? this.quests.GetValueOrDefault(duty.Id) :
             this.instances.TryGetValue(duty.Id, out var instance) ? this.openers.GetValueOrDefault(instance) : 0;
         return quest == 0 ? null : Svc.Data.GetExcelSheet<Quest>().GetRowOrDefault(quest);
     }
