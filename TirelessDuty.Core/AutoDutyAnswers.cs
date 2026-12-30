@@ -12,6 +12,8 @@ public sealed class AutoDutyAnswers
         ["Meta.AutoDutyModeEnum"] = ["Looping"],
         ["Meta.DutyModeEnum"] = ["Support", "Regular", "Trial", "Raid"],
         ["DutyConfig.AutoExitDuty"] = ["True", "False"],
+        // It only leaves a dungeon early when it can't go on.
+        ["DutyConfig.OnlyExitWhenDutyDone"] = ["True"],
         ["DutyConfig.LootTreasure"] = ["True", "False"],
         ["DutyConfig.LootBossTreasureOnly"] = ["False", "True"],
     };
