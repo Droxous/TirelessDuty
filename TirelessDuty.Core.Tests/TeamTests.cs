@@ -115,6 +115,38 @@ public class TeamTests
     }
 
     [Fact]
+    public void AMemberWhoJoinsLaterStartsWithTheDuty()
+    {
+        var member = new MemberPace();
+        member.Announce(12, 99);
+        member.Begin(30);
+        Assert.Equal(30, member.Done);
+        Assert.Null(member.Start(0));
+        // Told twice, but done once.
+        member.Announce(31, 4);
+        member.Announce(31, 4);
+        Assert.Equal(4, member.Start(0));
+        Assert.Null(member.Start(5));
+        Assert.Equal(31, member.Done);
+    }
+
+    [Fact]
+    public void AMemberAtTheEndGoesBackWithTheLeader()
+    {
+        var path = new DutyPath(1036, "Test", [.. Enumerable.Range(1, 3).Select(x => new PathStep(StepKind.Move) { At = new Vector3(x, 0, 0) })]);
+        var member = new MemberPace();
+        var world = new FakeWorld();
+        var runner = new PathRunner(new PathCursor(path, new RunStyle(false, false, false)), member);
+        member.Announce(1, 3);
+        Assert.Equal(RunnerState.Done, world.Play(runner, 1));
+        Assert.Equal(1, member.Done);
+        member.Announce(2, 1);
+        world.Play(runner, 1);
+        Assert.Contains("walk 2", world.Log);
+        Assert.Equal(2, member.Done);
+    }
+
+    [Fact]
     public void NobodyWaitsForTheDeadOrTheAbsent()
     {
         List<Teammate> members = [new("a") { IsPlaying = true, IsDead = true }, new("b")];

@@ -20,6 +20,10 @@ public enum Home
 /// <summary>What every chore needs: getting somewhere, talking to someone, closing windows.</summary>
 internal sealed class Errands(Navigation navigation, Character character)
 {
+    private const double TalkPause = 0.3;
+
+    private bool interrupted;
+
     private const double TripLimit = 900;
     private const double TalkLimit = 40;
     private const float Close = 4;
@@ -85,6 +89,13 @@ internal sealed class Errands(Navigation navigation, Character character)
 
     public void Halt() => navigation.Stop();
 
+    /// <summary>Stops on the way. It is taken again as soon as the routine goes on.</summary>
+    public void Interrupt()
+    {
+        this.interrupted = navigation.IsWalking;
+        navigation.Stop();
+    }
+
     private static IEnumerable<Step> StandStill()
     {
         for (var i = 0; i < 10 && Player.IsMounted; i++)
@@ -114,10 +125,16 @@ internal sealed class Errands(Navigation navigation, Character character)
     {
         yield return Step.Do(this.GoOut());
         yield return Step.Until(() => Player.IsReady && !Player.IsLoading, 60, "You are busy with something else.");
-        start();
         try
         {
-            yield return Step.Until(() => !navigation.IsWalking, TripLimit, "The way took too long.");
+            do
+            {
+                this.interrupted = false;
+                start();
+                yield return Step.Until(() => !navigation.IsWalking, TripLimit, "The way took too long.");
+            }
+            while (this.interrupted);
+
             if (navigation.TripProblem is { } problem)
                 throw new RoutineException($"Tireless Navigation didn't get there: {problem}");
         }
@@ -138,10 +155,10 @@ internal sealed class Errands(Navigation navigation, Character character)
 
     private IEnumerable<Step> UseAnd(uint[] baseIds, Func<bool> until, string problem, Func<bool>? answer)
     {
-        var end = DateTime.UtcNow.AddSeconds(TalkLimit);
-        while (!until())
+        // Counted in tries, because a pause doesn't use up any.
+        for (var tries = 0; !until(); tries++)
         {
-            if (DateTime.UtcNow > end)
+            if (tries * TalkPause > TalkLimit)
                 throw new RoutineException(problem);
 
             if (!Player.IsLoading && !GameUi.AdvanceDialogue() && !GameUi.Answer(true))
@@ -163,7 +180,7 @@ internal sealed class Errands(Navigation navigation, Character character)
                 }
             }
 
-            yield return Step.Wait(0.3);
+            yield return Step.Wait(TalkPause);
         }
 
         navigation.Stop();

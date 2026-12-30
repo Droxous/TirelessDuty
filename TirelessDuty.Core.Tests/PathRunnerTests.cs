@@ -26,6 +26,36 @@ public class PathRunnerTests
     }
 
     [Fact]
+    public void AStepThatIsBegunIsDoneToTheEnd()
+    {
+        // The door can't be used a second time, which is what the condition asks for.
+        this.world.Objects[5] = new WorldObject(default, true, 0, 0);
+        this.world.OnInteract = x =>
+        {
+            x.Objects.Remove(5);
+            x.IsReady = false;
+        };
+        var runner = Run(Do(StepKind.Interact, "5") with { When = new ObjectCondition(5, ObjectProperty.IsTargetable, 1) }, Move(2), Move(3));
+        this.world.Play(runner, 0.5);
+        this.world.IsReady = true;
+        Assert.Equal(RunnerState.Done, this.world.Play(runner, 5));
+        Assert.Equal(["walk 2", "walk 3"], this.world.Log.Where(x => x.StartsWith("walk")));
+    }
+
+    [Fact]
+    public void ACastBeforeADoorIsNotTheDoor()
+    {
+        this.world.Objects[5] = new WorldObject(default, true, 0, 0);
+        this.world.IsReady = false;
+        var runner = Run(Do(StepKind.Interact, "5"), Move(2));
+        this.world.Play(runner, 1);
+        this.world.IsReady = true;
+        this.world.Play(runner, 1);
+        Assert.Contains("use 5", this.world.Log);
+        Assert.DoesNotContain("walk 2", this.world.Log);
+    }
+
+    [Fact]
     public void LeavesOutStepsOfOtherRuns()
     {
         var steps = new[]

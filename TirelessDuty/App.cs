@@ -91,9 +91,9 @@ internal sealed class App : IDisposable
             Svc.Chat.PrintError(problem, "Tireless Duty");
     }
 
-    public void StartHere(int? step = null)
+    public void StartHere(int? step = null, DutyPath? path = null)
     {
-        if (this.Session.StartHere(step) is { } problem)
+        if (this.Session.StartHere(step, path) is { } problem)
             Svc.Chat.PrintError(problem, "Tireless Duty");
     }
 
