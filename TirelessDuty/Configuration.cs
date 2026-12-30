@@ -70,6 +70,21 @@ public sealed class Configuration : IPluginConfiguration
     [Shared]
     public bool KeepHistory { get; set; } = true;
 
+    /// <summary>Where the leader of a team is.</summary>
+    [Shared]
+    public string TeamAddress { get; set; } = "127.0.0.1";
+
+    [Shared]
+    public int TeamPort { get; set; } = 17160;
+
+    /// <summary>The same for the whole team.</summary>
+    [Shared]
+    public string TeamPassword { get; set; } = Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(8));
+
+    /// <summary>Whether a leader lets other computers in.</summary>
+    [Shared]
+    public bool TeamFromOutside { get; set; }
+
     /// <summary>How many steps of the path are drawn into the world. Zero draws nothing.</summary>
     [Shared]
     public int DrawSteps { get; set; }
