@@ -16,6 +16,7 @@ internal sealed class ChoreBook
         this.config = config;
         this.Crafts = new CraftChore(config, new Artisan(), errands);
         var retainer = new AutoRetainer();
+        var junkAway = new JunkAway();
         this.chores = new Dictionary<ChoreKind, Chore>
         {
             [ChoreKind.Coffers] = new CofferChore(config, errands),
@@ -32,7 +33,8 @@ internal sealed class ChoreBook
             [ChoreKind.Retainers] = new RetainerChore(config, errands, retainer),
             [ChoreKind.OtherCharacters] = new OtherCharactersChore(config, retainer, new Lifestream()),
             [ChoreKind.Discard] = new DiscardChore(errands, retainer),
-            [ChoreKind.Commands] = new CommandChore(config, navigation, new JunkAway()),
+            [ChoreKind.Commands] = new CommandChore(config, navigation, junkAway),
+            [ChoreKind.SellJunk] = new SellJunkChore(errands, junkAway),
             [ChoreKind.Wait] = new WaitChore(config),
             [ChoreKind.Home] = new HomeChore(config, errands),
             [ChoreKind.Eat] = new EatChore(config, errands),

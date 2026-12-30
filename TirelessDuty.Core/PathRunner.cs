@@ -93,6 +93,9 @@ public sealed class PathRunner(PathCursor cursor, IPathPace? pace = null, PathNo
     private static readonly TimeSpan CalmAfterBoss = TimeSpan.FromSeconds(3);
     private static readonly TimeSpan NoBoss = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan CofferLimit = TimeSpan.FromSeconds(30);
+    /// <summary>How often something is used again after a hit. Some things can always be used, and then it worked.</summary>
+    private const int MostUses = 2;
+
     private static readonly TimeSpan InteractLimit = TimeSpan.FromSeconds(20);
     private static readonly TimeSpan MarkPause = TimeSpan.FromSeconds(0.6);
     private static readonly TimeSpan JumpLimit = TimeSpan.FromSeconds(6);
@@ -150,6 +153,10 @@ public sealed class PathRunner(PathCursor cursor, IPathPace? pace = null, PathNo
     private bool rebuilt;
     private bool started;
     private bool touched;
+
+    /// <summary>A fight began while it was in use.</summary>
+    private bool wasHit;
+    private int usedAgain;
 
     /// <summary>The other ways that are used in this run, by step.</summary>
     private readonly Dictionary<int, Detour> detours = [];
@@ -244,6 +251,7 @@ public sealed class PathRunner(PathCursor cursor, IPathPace? pace = null, PathNo
         {
             this.Release(actions);
             this.walkFailures = 0;
+            this.wasHit |= this.touched && step.Kind == StepKind.Interact;
             return RunnerState.Running;
         }
 
@@ -719,6 +727,13 @@ public sealed class PathRunner(PathCursor cursor, IPathPace? pace = null, PathNo
             return false;
         }
 
+        // A hit ends the cast, and then the door is still closed.
+        if (this.wasHit && this.usedAgain < MostUses && ids.Any(x => world.Find(x) is { IsTargetable: true }))
+        {
+            this.usedAgain++;
+            this.wasHit = this.busy = this.touched = false;
+        }
+
         if (this.busy)
             return true;
         var isThere = actions.Interact(ids);
@@ -798,7 +813,8 @@ public sealed class PathRunner(PathCursor cursor, IPathPace? pace = null, PathNo
             this.Release(actions);
         this.spent = this.acting = this.calm = this.rested = TimeSpan.Zero;
         this.stoodAt = null;
-        this.walked = this.sawBoss = this.busy = this.touched = this.acted = this.started = false;
+        this.walked = this.sawBoss = this.busy = this.touched = this.wasHit = this.acted = this.started = false;
+        this.usedAgain = 0;
         this.begun = null;
         this.walkFailures = this.marks = 0;
         this.walkAgain = default;

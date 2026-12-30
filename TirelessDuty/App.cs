@@ -182,22 +182,50 @@ internal sealed class App : IDisposable
         this.Navigation.Dispose();
     }
 
+    private readonly ErrorWatch errors = new();
+    private DateTime lastError;
+
     private void OnUpdate(IFramework framework)
     {
-        try
+        if (!this.errors.IsWaiting(DateTime.UtcNow))
         {
-            this.Session.Update();
-            this.TimedStart.Update();
-            this.CheckUp.Update();
-            this.Parties.Update();
+            try
+            {
+                this.Session.Update();
+            }
+            catch (Exception e)
+            {
+                Svc.Log.Error(e, "An error in the session");
+                if (this.errors.Add(DateTime.UtcNow))
+                    this.Session.GiveUpAfterErrors();
+            }
+        }
+
+        // What goes wrong here is no reason to stop a run.
+        this.Try(this.TimedStart.Update);
+        this.Try(this.CheckUp.Update);
+        this.Try(this.Parties.Update);
+        this.Try(() =>
+        {
             Rendering.Hide(this.Config.HideWorld && this.Session is { IsRunning: true, IsPaused: false });
             if (this.Recorder is { } recorder && Player.InDuty && !Player.IsLoading)
                 recorder.Observe(this.Session.Look());
+        });
+    }
+
+    private void Try(Action update)
+    {
+        try
+        {
+            update();
         }
         catch (Exception e)
         {
-            Svc.Log.Error(e, "Tireless Duty stopped because of an error");
-            this.Session.Stop("Stopped because of an error. The Dalamud log has the details.");
+            // Not on every frame.
+            if (DateTime.UtcNow - this.lastError < TimeSpan.FromSeconds(10))
+                return;
+            this.lastError = DateTime.UtcNow;
+            Svc.Log.Error(e, "An error next to the session");
         }
     }
 

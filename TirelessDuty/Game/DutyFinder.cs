@@ -85,7 +85,7 @@ internal sealed unsafe class DutyFinder : IDisposable
         }
 
         var agent = AgentDawnStory.Instance();
-        if (!agent->IsAddonReady())
+        if (!agent->IsAddonReady() || agent->Data == null)
         {
             if (AgentHUD.Instance()->IsMainCommandEnabled(DutySupportCommand))
                 RaptureAtkModule.Instance()->OpenDawnStory(entry.Id);
@@ -93,7 +93,7 @@ internal sealed unsafe class DutyFinder : IDisposable
         }
 
         ref var content = ref agent->Data->ContentData;
-        if (content.ContentEntries[content.SelectedContentEntry].ContentFinderConditionId != entry.Id)
+        if (content.SelectedContentEntry >= content.ContentEntries.Length || content.ContentEntries[content.SelectedContentEntry].ContentFinderConditionId != entry.Id)
         {
             RaptureAtkModule.Instance()->OpenDawnStory(entry.Id);
             return;

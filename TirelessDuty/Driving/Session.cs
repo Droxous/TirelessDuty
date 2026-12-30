@@ -42,6 +42,9 @@ internal sealed record SessionOptions
 
     /// <summary>For a character who comes along with the leader of a team, and waits for the next duty afterwards.</summary>
     public bool IsMember { get; init; }
+
+    /// <summary>Nobody may be at the keyboard.</summary>
+    public bool IsAlone { get; init; }
 }
 
 /// <summary>Works through a plan: queues, plays, leaves, tidies up and goes on. Framework thread only.</summary>
@@ -49,6 +52,20 @@ internal sealed class Session : IDisposable
 {
     /// <summary>The reason when the player stops it, who doesn't have to be told about that.</summary>
     public const string ByPlayer = "Stopped.";
+
+    /// <summary>After this many failures leveling leaves a duty out until the next start.</summary>
+    private const int TriesPerDuty = 2;
+
+    /// <summary>How many duties it may leave out that way before something else must be wrong.</summary>
+    private const int MostForgiven = 3;
+
+    private const float TimeIsUp = 5;
+
+    private readonly FightWatch fight = new();
+    private readonly Dictionary<uint, int> failedDuties = [];
+    private int forgiven;
+    private bool isChasing;
+    private bool isTimeUp;
 
     /// <summary>The offers to be raised.</summary>
     private static readonly uint[] RaiseStatuses = [148, 1140];
@@ -424,6 +441,26 @@ internal sealed class Session : IDisposable
             this.messenger.Send(reason);
     }
 
+    /// <summary>The same error comes again and again. Outside there is more that still works than inside.</summary>
+    public void GiveUpAfterErrors()
+    {
+        const string Problem = "Something went wrong several times. The Dalamud log has the details.";
+        if (this.Stage != Stage.InDuty || this.completed || !this.MayLeave())
+        {
+            this.Stop(Problem);
+            return;
+        }
+
+        this.navigation.Stop();
+        this.character.WalkForward(false);
+        this.lastProblem = Problem;
+        this.Write(Problem, true);
+        this.Go(Stage.Leaving);
+    }
+
+    /// <summary>Whether a duty that doesn't work may be left. Never one with other players, or one that the player went into.</summary>
+    private bool MayLeave() => this.options.Leave && !this.startedInside && this.mode != EntryMode.Matched;
+
     public void Pause(bool on)
     {
         if (!this.IsRunning || on == this.IsPaused)
@@ -566,6 +603,8 @@ internal sealed class Session : IDisposable
         this.startedInside = false;
         this.wearBack = default;
         this.oneByOne = false;
+        this.failedDuties.Clear();
+        this.forgiven = 0;
         this.Reached = Milestones.None;
         this.TimesStuck = this.Defeats = 0;
         this.StartedAt = DateTime.Now;
@@ -596,6 +635,12 @@ internal sealed class Session : IDisposable
         }
 
         var choice = this.plan!.Next(this.Facts());
+        if (choice.Again is { } later)
+        {
+            this.Status = $"Trying the rest of the list again in {Math.Max((later - DateTime.UtcNow).TotalMinutes, 0):0.#} min";
+            return;
+        }
+
         if (choice.Entry is not { } next)
         {
             this.EndPlan(this.lastProblem is null ? choice.Reason : $"{choice.Reason} {this.lastProblem}");
@@ -621,6 +666,12 @@ internal sealed class Session : IDisposable
         {
             // The rest of the list may still work.
             this.Refuse(next, problem);
+            return;
+        }
+
+        if (this.FindWayProblem(next) is { } unknown)
+        {
+            this.Refuse(next, unknown);
             return;
         }
 
@@ -700,7 +751,14 @@ internal sealed class Session : IDisposable
         return PlanEntry.Duty(best.Id, mode);
     }
 
-    private bool CanPlay(DutyInfo duty) => this.catalog.IsUnlocked(duty) && this.paths.Find(duty.TerritoryId, Player.JobId) is not null;
+    /// <summary>The player walks through a dungeon without a path. That doesn't work when nobody is there, or when more is to follow.</summary>
+    private string? FindWayProblem(PlanEntry next) =>
+        !this.options.IsMember && !next.IsOpen && next.Mode is not EntryMode.Matched && this.catalog.Duty(next.Id) is { Kind: DutyKind.Dungeon } dungeon &&
+        (this.options.IsAlone || this.options.Bare || this.plan!.Entries.Count > 1 || next.Runs > 1 || next.EndsWithGoal) && this.paths.Find(dungeon.TerritoryId, Player.JobId) is null
+            ? $"There is no path for {dungeon.Name}."
+            : null;
+
+    private bool CanPlay(DutyInfo duty) => this.failedDuties.GetValueOrDefault(duty.Id) < TriesPerDuty && this.catalog.IsUnlocked(duty) && this.paths.Find(duty.TerritoryId, Player.JobId) is not null;
 
     private PlanEntry? ResolveTomestones(PlanEntry weekly)
     {
@@ -1034,6 +1092,8 @@ internal sealed class Session : IDisposable
                 // Leveling with all jobs goes on with the others.
                 if (this.plan!.Current is { AllJobs: true } all)
                     this.Refuse(all with { Gearset = this.queuedWith > 0 ? this.queuedWith : Gearsets.Current }, this.queue.Problem!);
+                else if (this.queue.MayWorkLater && this.together.Count < 2 && !this.options.Bare && !this.options.IsMember)
+                    this.SetAside(this.entry!, this.queue.Problem!);
                 else
                     this.Skip(this.entry, this.queue.Problem!, this.together);
                 // Crafting may have changed the job, and the rest of the list is judged by it.
@@ -1055,6 +1115,8 @@ internal sealed class Session : IDisposable
             // Some duties send everyone out by themselves.
             if (this.completed || this.driver?.IsLeaving == true)
                 this.RunDone();
+            else if (this.isTimeUp && this.driver?.LeftProblem is null)
+                this.RunFailed("The time for the duty was up.");
             else
                 this.Stop(this.driver?.LeftProblem ?? "Stopped, because you left the duty.");
             return;
@@ -1099,6 +1161,8 @@ internal sealed class Session : IDisposable
         }
 
         this.map = null;
+        if (Player.DutySecondsLeft is { } secondsLeft)
+            this.isTimeUp = secondsLeft < TimeIsUp;
         this.RollLoot();
         this.rotation.Update();
         this.bossMod.Update();
@@ -1106,6 +1170,8 @@ internal sealed class Session : IDisposable
         this.Observe();
         this.Watch();
         if (this.Recovers() || this.AvoidsDanger())
+            return;
+        if (this.GoesAfterEnemies())
             return;
         this.driver!.Update();
         this.bossMod.SetMoving(this.driver is LessonDriver lesson ? lesson.IsDodging && !this.navigation.IsWalking : Player.InCombat && this.Drive != DriveMode.HandsOff && !this.navigation.IsWalking);
@@ -1136,8 +1202,8 @@ internal sealed class Session : IDisposable
         }
 
         var why = $"{problem} {this.navigation.DescribeFailure()}".TrimEnd();
-        // The next try can go another way now. Whoever asked for the duty can't go on either while the character stands in it.
-        if ((this.CanTryAnotherWay() || this.options is { Leave: true, Bare: true } && !this.startedInside) && EventFramework.CanLeaveCurrentContent())
+        // The next try goes another way with what was learned, or something else on the list still works. Standing here helps nobody.
+        if (this.MayLeave() && EventFramework.CanLeaveCurrentContent())
         {
             this.lastProblem = why;
             this.Go(Stage.Leaving);
@@ -1147,9 +1213,39 @@ internal sealed class Session : IDisposable
         this.Stop($"Stopped: {why}");
     }
 
-    /// <summary>The same path gets a second chance with what was learned. After that there has to be another one.</summary>
-    private bool CanTryAnotherWay() => this.noted is { } way && this.options is { Leave: true, Bare: false } && !this.startedInside &&
-        (way.Notes.Failures == 0 || this.paths.ChoiceFor(this.Duty!.TerritoryId, Player.JobId) != way.Id && this.paths.HasOther(this.Duty.TerritoryId, way.Id));
+    /// <summary>Walks up to an enemy when nothing has been hurt in the fight for a while. Returns true while it does.</summary>
+    private bool GoesAfterEnemies()
+    {
+        if (this.PathDriver is null && this.driver is not ArenaDriver || !Player.InCombat)
+        {
+            this.fight.Observe(DateTime.UtcNow, false, false, 0);
+            this.EndChase();
+            return false;
+        }
+
+        var enemies = World.Enemies(60).Where(x => x.StatusFlags.HasFlag(StatusFlags.InCombat)).ToList();
+        if (!this.fight.Observe(DateTime.UtcNow, enemies.Count > 0, enemies.Any(this.world.IsBoss), enemies.Sum(x => (long)x.CurrentHp)) || !Player.IsReady || this.bossMod.IsInDanger)
+        {
+            this.EndChase();
+            return false;
+        }
+
+        if (!this.isChasing)
+            this.Write($"Nothing hits {enemies[0].Name.TextValue}, so the character walks up to it");
+        this.isChasing = true;
+        this.character.Attack(enemies[0]);
+        this.bossMod.SetMoving(!this.navigation.IsWalking);
+        this.Status = "Walking up to an enemy that nobody hits";
+        return true;
+    }
+
+    private void EndChase()
+    {
+        if (!this.isChasing)
+            return;
+        this.isChasing = false;
+        this.navigation.Stop();
+    }
 
     /// <summary>The ring closes again after a defeat. Nobody tells that it is open in a duty that was joined late.</summary>
     private bool IsOpen()
@@ -1202,6 +1298,7 @@ internal sealed class Session : IDisposable
         this.bossMod.Start(Player.Role, this.config);
         this.lastNews = null;
         this.map = null;
+        this.isTimeUp = this.isChasing = false;
         this.enteredAt = DateTime.UtcNow;
         this.waited = this.queuedAt == default ? 0 : (int)(this.enteredAt - this.queuedAt).TotalSeconds;
         this.queuedAt = default;
@@ -1432,10 +1529,12 @@ internal sealed class Session : IDisposable
         return true;
     }
 
-    /// <summary>Whether Tireless Boss has to get the character out of something first, now that the fight is over.</summary>
+    /// <summary>Whether Tireless Boss has to get the character out of something first: after a fight, or on a way that goes through one.</summary>
     private bool AvoidsDanger()
     {
-        if (Player.InCombat || !Player.IsReady || !this.bossMod.IsInDanger)
+        // In a fight without a walk it moves the character anyway.
+        var isFree = !Player.InCombat || this.bossMod.MayMove && this.driver is not LessonDriver && (this.navigation.IsWalking || this.dangerSince is not null);
+        if (!isFree || !Player.IsReady || !this.bossMod.IsInDanger)
         {
             this.dangerSince = null;
             return false;
@@ -1567,7 +1666,7 @@ internal sealed class Session : IDisposable
     }
 
     /// <summary>A member of a team doesn't know, so it always counts on it.</summary>
-    private bool HasMore() => this.options.IsMember || this.plan!.Next(this.Facts()).Entry is not null;
+    private bool HasMore() => this.options.IsMember || !this.plan!.Next(this.Facts()).IsOver;
 
     private PlanFacts Facts() => new(DateTime.UtcNow, this.ownGearset > 0 ? Gearsets.LevelOf(this.ownGearset) : Player.Level, this.options.Bare ? int.MaxValue : Player.FreeSlots, Catalog.HasBonus)
     {
@@ -1651,6 +1750,13 @@ internal sealed class Session : IDisposable
         this.Write($"Left out {this.catalog.Name(refused)}: {problem}", true);
     }
 
+    /// <summary>The way in failed. That may be over in a few minutes.</summary>
+    private void SetAside(PlanEntry refused, string problem)
+    {
+        this.lastProblem = problem;
+        this.Write(this.plan!.SetAside(DateTime.UtcNow) ? $"{this.catalog.Name(refused)} is tried again later: {problem}" : $"Left out {this.catalog.Name(refused)}: {problem}", true);
+    }
+
     /// <summary>When the gearset was chosen here, only that one is left out, and another may do.</summary>
     private void Refuse(PlanEntry refused, string problem)
     {
@@ -1666,10 +1772,24 @@ internal sealed class Session : IDisposable
         this.Write($"Left out gearset {refused.Gearset}: {problem}", true);
     }
 
+    /// <summary>Leveling takes another dungeon when one doesn't work, and that one gets its own tries.</summary>
+    private void LeaveOutWhatFails()
+    {
+        if (this.Duty is not { } duty)
+            return;
+        var times = this.failedDuties[duty.Id] = this.failedDuties.GetValueOrDefault(duty.Id) + 1;
+        if (times < TriesPerDuty || this.plan!.Current?.IsOpen != true || this.forgiven >= MostForgiven)
+            return;
+        this.forgiven++;
+        this.plan.Forgive();
+        this.Write($"{duty.Name} didn't work {times} times, so it is left out for now");
+    }
+
     private void RunFailed(string problem)
     {
         this.Remember(false);
         this.plan!.Finish(false);
+        this.LeaveOutWhatFails();
         this.runsWithTeam++;
         this.lastProblem = problem;
         this.Write(problem, true);

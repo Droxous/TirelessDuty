@@ -95,8 +95,15 @@ internal sealed class BossMod : IDisposable
             return;
         if (!this.IsAvailable)
             this.wasGone = true;
-        else if ((this.wasGone || !this.isOn) && DateTime.UtcNow - this.startedAt > StartAgain)
+        else if (DateTime.UtcNow - this.startedAt > StartAgain && (this.wasGone || !this.isOn || this.IsSwitchedOff()))
             this.Begin(start.Role, start.Config);
+    }
+
+    /// <summary>It drops every preset after a defeat, and nothing would be dodged for the rest of the duty. One that the player chose stays.</summary>
+    private bool IsSwitchedOff()
+    {
+        this.startedAt = DateTime.UtcNow;
+        return string.IsNullOrEmpty(Ipc.Ask(this.active.InvokeFunc, PresetName));
     }
 
     private void Begin(JobRole role, Configuration config)
@@ -150,6 +157,8 @@ internal sealed class BossMod : IDisposable
         if (this.disable.HasFunction && (on ? this.disabled.Remove(name) : this.disabled.Add(name)))
             Ipc.Ask(() => this.disable.InvokeFunc(name, !on), false);
     }
+
+    public bool MayMove => this.isOn && this.mayMove;
 
     /// <summary>A path can forbid it for a while.</summary>
     public void Allow(bool on) => this.mayMove = on;

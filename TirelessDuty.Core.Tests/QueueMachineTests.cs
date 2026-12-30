@@ -62,7 +62,22 @@ public class QueueMachineTests
         Assert.Single(this.Play(ClientQueue.Ready, 4));
         this.Play(ClientQueue.None, 20);
         Assert.Equal(QueueOutcome.Running, this.machine.Outcome);
-        this.Play(ClientQueue.None, 10);
+        // Then the game lost it, and it is asked for again.
+        Assert.Single(this.Play(ClientQueue.None, 15), x => x == QueueCommand.Submit);
+        Assert.Equal(QueueOutcome.Running, this.machine.Outcome);
+    }
+
+    [Fact]
+    public void ADutyThatNeverStartsIsNotAskedForForever()
+    {
+        this.Play(ClientQueue.None);
+        for (var i = 0; i < 3; i++)
+        {
+            this.Play(ClientQueue.Queued);
+            this.Play(ClientQueue.Ready, 4);
+            this.Play(ClientQueue.None, 40);
+        }
+
         Assert.Equal(QueueOutcome.CancelledByPlayer, this.machine.Outcome);
     }
 

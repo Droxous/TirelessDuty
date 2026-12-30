@@ -101,6 +101,49 @@ public class PlanTests
     }
 
     [Fact]
+    public void ADutyThatKeepsFailingDoesNotEndTheList()
+    {
+        var plan = new RunPlan([PlanEntry.Duty(4, EntryMode.Support, 9), PlanEntry.Duty(5, EntryMode.Support)], new StopRules(), Start);
+        plan.Next(this.Facts());
+        plan.Finish(false);
+        Assert.Equal(4u, plan.Next(this.Facts()).Entry?.Id);
+        plan.Finish(false);
+        Assert.Equal(5u, plan.Next(this.Facts()).Entry?.Id);
+        plan.Finish(true);
+        Assert.Contains("2 runs", plan.Next(this.Facts()).Reason);
+        Assert.True(plan.Next(this.Facts()).IsOver);
+    }
+
+    [Fact]
+    public void AFailedWayInIsTriedAgainLater()
+    {
+        var plan = new RunPlan([PlanEntry.Duty(4, EntryMode.Support), PlanEntry.Duty(5, EntryMode.Support)], new StopRules(), Start);
+        Assert.Equal(4u, plan.Next(this.Facts()).Entry?.Id);
+        Assert.True(plan.SetAside(Start));
+        Assert.Equal(5u, plan.Next(this.Facts()).Entry?.Id);
+        plan.Finish(true);
+        var wait = plan.Next(this.Facts());
+        Assert.False(wait.IsOver);
+        Assert.Equal(Start.AddMinutes(5), wait.Again);
+        Assert.Equal(4u, plan.Next(this.Facts(5)).Entry?.Id);
+        Assert.True(plan.SetAside(Start.AddMinutes(5)));
+        Assert.Equal(4u, plan.Next(this.Facts(10)).Entry?.Id);
+        Assert.False(plan.SetAside(Start.AddMinutes(10)));
+        Assert.True(plan.Next(this.Facts(20)).IsOver);
+    }
+
+    [Fact]
+    public void AnotherDungeonGetsItsOwnTries()
+    {
+        var plan = new RunPlan([PlanEntry.Duty(4, EntryMode.Support, 9)], new StopRules(), Start);
+        plan.Next(this.Facts());
+        plan.Finish(false);
+        plan.Finish(false);
+        plan.Forgive();
+        Assert.NotNull(plan.Next(this.Facts()).Entry);
+    }
+
+    [Fact]
     public void KnowsWhatTheGameRefuses()
     {
         Assert.Null(QueueRules.FindProblem(Dungeon, EntryMode.Support, Player));
