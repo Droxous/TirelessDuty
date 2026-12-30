@@ -2,6 +2,7 @@ using System.Numerics;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface;
 using Dalamud.Interface.Utility.Raii;
+using TirelessDuty.Chores;
 using TirelessDuty.Core;
 using TirelessDuty.Driving;
 using TirelessDuty.Game;
@@ -11,10 +12,22 @@ namespace TirelessDuty.UI;
 /// <summary>What is going on, and the list of what comes next.</summary>
 internal sealed class RunPage(App app, Widgets ui, Action openDuties)
 {
+    private readonly Picker items = new(ui, () => Svc.Data.GetExcelSheet<Lumina.Excel.Sheets.Item>().Select(x => (x.RowId, x.Name.ExtractText())));
+    private readonly Picker spells = new(ui, () => BlueMagic.Spells.Select(x => (x.Id, $"{x.Number}. {x.Name}")));
+
+    /// <summary>The highest number that a way through a variant dungeon has.</summary>
+    private const int MostRoutes = 13;
+    private const uint BlueMage = 36;
+
     public static string ModeName(EntryMode mode) => mode switch
     {
         EntryMode.Support => "Duty Support",
         EntryMode.Matched => "Real party",
+        EntryMode.Trust => "Trust",
+        EntryMode.Squadron => "Squadron",
+        EntryMode.Variant => "Variant dungeon",
+        EntryMode.Lesson => "Hall of the Novice",
+        EntryMode.Crucible => "Crucible",
         _ => "Unrestricted",
     };
 
@@ -26,6 +39,8 @@ internal sealed class RunPage(App app, Widgets ui, Action openDuties)
         this.DrawList();
         ui.SectionTitle("When to stop");
         this.DrawRules();
+        ui.SectionTitle("When everything is done");
+        this.DrawEnd();
         this.DrawLog();
     }
 
@@ -33,7 +48,7 @@ internal sealed class RunPage(App app, Widgets ui, Action openDuties)
     {
         var session = app.Session;
         ui.Heading(session.IsRunning ? session.Duty?.Name ?? (session.Entry is { } entry ? app.Catalog.Name(entry) : "Tireless Duty") : "Ready when you are");
-        Widgets.Wrapped(session.Status, session.IsRunning ? Theme.Accent : Theme.Muted);
+        Widgets.Wrapped(session.IsPaused ? "Paused" : session.Status, session.IsRunning ? Theme.Accent : Theme.Muted);
         if (session.Drive is { } drive)
         {
             Widgets.Text(drive switch
@@ -50,6 +65,9 @@ internal sealed class RunPage(App app, Widgets ui, Action openDuties)
         {
             if (ui.Button("stop", FontAwesomeIcon.Stop, "Stop", Theme.Danger))
                 session.Stop("Stopped.");
+            ImGui.SameLine();
+            if (ui.Button("pause", session.IsPaused ? FontAwesomeIcon.Play : FontAwesomeIcon.Pause, session.IsPaused ? "Go on" : "Pause"))
+                session.Pause(!session.IsPaused);
             if (session.Plan is { } plan)
             {
                 ImGui.SameLine();
@@ -101,7 +119,7 @@ internal sealed class RunPage(App app, Widgets ui, Action openDuties)
         }
 
         using var disabled = ImRaii.Disabled(app.Session.IsRunning);
-        using var table = ImRaii.Table("plan", 5, ImGuiTableFlags.RowBg | ImGuiTableFlags.SizingFixedFit);
+        using var table = ImRaii.Table("plan", 6, ImGuiTableFlags.RowBg | ImGuiTableFlags.SizingFixedFit);
         if (!table)
             return;
         ImGui.TableSetupColumn("name", ImGuiTableColumnFlags.WidthStretch);
@@ -135,16 +153,57 @@ internal sealed class RunPage(App app, Widgets ui, Action openDuties)
                 ui.Tooltip("Left out once today's bonus is earned");
             }
 
-            ImGui.TableNextColumn();
-            var runs = entry.Runs;
-            ImGui.SetNextItemWidth(90 * app.Scale);
-            if (ImGui.InputInt("##runs", ref runs, 1, 5))
+            else if (entry.IsLeveling)
             {
-                plan[i] = entry with { Runs = Math.Clamp(runs, 1, 999) };
-                app.ConfigChanged();
+                var until = entry.UntilLevel;
+                ImGui.SetNextItemWidth(90 * app.Scale);
+                if (ImGui.InputInt("##until", ref until, 1, 10))
+                {
+                    plan[i] = entry with { UntilLevel = Math.Clamp(until, 0, 100) };
+                    app.ConfigChanged();
+                }
+
+                ui.Tooltip("Goes on until this level. Zero counts the runs instead");
+            }
+            else if (entry.Mode == EntryMode.Variant)
+            {
+                var route = entry.Route;
+                ImGui.SetNextItemWidth(90 * app.Scale);
+                if (ImGui.InputInt("##route", ref route, 1, 1))
+                {
+                    plan[i] = entry with { Route = Math.Clamp(route, 0, MostRoutes) };
+                    app.ConfigChanged();
+                }
+
+                ui.Tooltip("Which of the ways to take. Zero leaves it to the vote on the path");
             }
 
-            ui.Tooltip("How many times");
+            ImGui.TableNextColumn();
+            if (entry is not { IsLeveling: true, UntilLevel: > 0 })
+            {
+                var runs = entry.Runs;
+                ImGui.SetNextItemWidth(90 * app.Scale);
+                if (ImGui.InputInt("##runs", ref runs, 1, 5))
+                {
+                    plan[i] = plan[i] with { Runs = Math.Clamp(runs, 1, 999) };
+                    app.ConfigChanged();
+                }
+
+                ui.Tooltip("How many times");
+            }
+
+            ImGui.TableNextColumn();
+            if (ui.IconButton("gear", FontAwesomeIcon.Tshirt, entry.Gearset == 0 ? "Change the gearset before it" : $"Gearset {entry.Gearset}. Click to change", entry.Gearset == 0 ? null : Theme.Accent))
+                ImGui.OpenPopup("gearset");
+            using (var popup = ImRaii.Popup("gearset"))
+            {
+                var number = popup ? GearsetCombo.Draw(app, "Gearset", entry.Gearset) : null;
+                if (number is not null)
+                {
+                    plan[i] = plan[i] with { Gearset = number.Value };
+                    app.ConfigChanged();
+                }
+            }
 
             ImGui.TableNextColumn();
             if (ui.IconButton("up", FontAwesomeIcon.ArrowUp, "Earlier", enabled: i > 0))
@@ -185,6 +244,73 @@ internal sealed class RunPage(App app, Widgets ui, Action openDuties)
         Number("minutes", rules.Minutes, 1440, x => rules.Minutes = x, "A run that has started is finished first");
         Number("failed runs in a row", rules.Failures, 20, x => rules.Failures = x);
         Number("free slots in your bags at least", rules.FreeSlots, 140, x => rules.FreeSlots = x);
+        Number("is the item level to reach", rules.ItemLevel, 999, x => rules.ItemLevel = x);
+        this.Toggle("Without rested experience", rules.OnlyRested, x => rules.OnlyRested = x, "Stops once there is no rested experience left.");
+        this.Toggle("Leave out what is collected", rules.OnlyMissing, x => rules.OnlyMissing = x, "Skips a duty once you have all the glamour that drops there. GlamourLog has to be installed.");
+        this.DrawItemGoals(rules);
+        if (Player.JobId == BlueMage || rules.Spells.Count > 0)
+            this.DrawSpellGoals(rules);
+    }
+
+    private void DrawItemGoals(StopRules rules)
+    {
+        foreach (var goal in rules.Items.ToList())
+        {
+            using var id = ImRaii.PushId((int)goal.Id);
+            if (ui.IconButton("remove", FontAwesomeIcon.Times, "Remove"))
+                this.Change(() => rules.Items.Remove(goal));
+            ImGui.SameLine(0, 2 * app.Scale);
+            ui.Number(this.items.Name(goal.Id), goal.Count, 1, 99999, x => this.Change(() =>
+            {
+                if (rules.Items.IndexOf(goal) is >= 0 and var at)
+                    rules.Items[at] = goal with { Count = x };
+            }), $"you have {Bags.Count(goal.Id)}");
+        }
+
+        if (this.items.Draw("items", "Stop with an item") is { } item && rules.Items.All(x => x.Id != item))
+            this.Change(() => rules.Items.Add(new ItemGoal(item, 1)));
+        if (rules.Items.Count > 1)
+            this.Toggle("All of these items", rules.AllItems, x => rules.AllItems = x, "Off: one of them is enough.");
+    }
+
+    private void DrawSpellGoals(StopRules rules)
+    {
+        foreach (var spell in rules.Spells.ToList())
+        {
+            using var id = ImRaii.PushId((int)spell);
+            if (ui.IconButton("remove", FontAwesomeIcon.Times, "Remove"))
+                this.Change(() => rules.Spells.Remove(spell));
+            ImGui.SameLine(0, 2 * app.Scale);
+            ImGui.AlignTextToFramePadding();
+            Widgets.Text(this.spells.Name(spell), BlueMagic.Knows(spell) ? Theme.Good : Theme.Text);
+        }
+
+        if (this.spells.Draw("spells", "Stop with a spell") is { } picked && !rules.Spells.Contains(picked))
+            this.Change(() => rules.Spells.Add(picked));
+        if (rules.Spells.Count > 1)
+            this.Toggle("All of these spells", rules.AllSpells, x => rules.AllSpells = x, "Off: one of them is enough.");
+    }
+
+    private void DrawEnd()
+    {
+        var config = app.Config;
+        ui.EnumCombo("##end", config.AtTheEnd, EndChore.NameOf, x => this.Change(() => config.AtTheEnd = x), 260 * app.Scale);
+        if (config.AtTheEnd != EndAction.Nothing)
+            this.Toggle("Every time", config.KeepEndAction, x => config.KeepEndAction = x, "Off: only this once, and then it goes back to doing nothing.");
+        ui.Number("is the sound to play", config.EndSound, 0, GameChat.Sounds, x =>
+        {
+            this.Change(() => config.EndSound = x);
+            if (x > 0)
+                Svc.Framework.RunOnFrameworkThread(() => GameChat.Play(x));
+        }, config.EndSound == 0 ? "off" : "");
+    }
+
+    private void Toggle(string label, bool value, Action<bool> set, string help) => ui.Toggle(label, value, x => this.Change(() => set(x)), help);
+
+    private void Change(Action change)
+    {
+        change();
+        app.ConfigChanged();
     }
 
     private void DrawLog()
