@@ -12,7 +12,8 @@ internal sealed class CraftChore(Configuration config, Artisan artisan, Errands 
     /// <summary>The list that was finished. It isn't crafted again until another one is picked or the game is restarted.</summary>
     private int done;
 
-    private bool isHalfDone;
+    /// <summary>The list that something came in between of, or zero.</summary>
+    private int halfDone;
 
     public override string Title => "Craft";
 
@@ -37,19 +38,20 @@ internal sealed class CraftChore(Configuration config, Artisan artisan, Errands 
         this.Status = "Crafting";
         try
         {
-            if (this.isHalfDone && artisan.IsStopped)
+            var list = config.CraftList;
+            if (this.halfDone == list && artisan.IsStopped)
                 artisan.Stop(false);
             else
-                artisan.Start(config.CraftList);
-            this.isHalfDone = true;
+                artisan.Start(list);
+            this.halfDone = list;
             yield return Step.Until(() => artisan.IsRunning, 15, "Artisan didn't start the list.");
             yield return Step.Until(() => !artisan.IsRunning, Limit);
+            (this.done, this.halfDone) = (list, 0);
             yield return Step.Wait(2);
-            (this.done, this.isHalfDone) = (config.CraftList, false);
         }
         finally
         {
-            if (this.isHalfDone && artisan.IsRunning)
+            if (this.halfDone != 0 && artisan.IsRunning)
                 artisan.Stop(true);
         }
     }

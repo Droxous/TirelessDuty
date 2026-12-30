@@ -10,9 +10,16 @@ public sealed class Translator
     private const int MostSentences = 10;
     private const int DeepestNesting = 4;
 
+    /// <summary>With fewer letters than this around the places, a name could look the same: "The Tower of Babil" isn't "3 of 5".</summary>
+    private const int FewLetters = 5;
+
     private sealed record Pattern(string[] Parts, int[] Places, string Translation)
     {
         public int Weight { get; } = Parts.Sum(x => x.Length);
+
+        public bool NeedsNumber { get; } = Parts.Sum(x => x.Count(char.IsLetter)) < FewLetters;
+
+        public bool Fits(string[] values) => !this.NeedsNumber || values.Any(x => x.Length > 0 && char.IsDigit(x[0]));
     }
 
     private static readonly char[] Leading = [' ', '\n', '.', ',', ':', ';', '('];
@@ -65,17 +72,19 @@ public sealed class Translator
 
     private string? Whole(string text, int depth)
     {
+        if (text.Length == 0)
+            return null;
         if (this.exact.TryGetValue(text, out var translation))
             return translation;
         // Several texts were put together, and only one of them ended with a period.
         if (text.EndsWith('.') && this.exact.TryGetValue(text[..^1], out translation))
             return translation + ".";
         if (char.IsLower(text[0]) && this.exact.TryGetValue(char.ToUpperInvariant(text[0]) + text[1..], out translation))
-            return this.keepsCase || translation.Length == 0 ? translation : char.ToLowerInvariant(translation[0]) + translation[1..];
+            return this.keepsCase || translation.Length == 0 || translation.Length > 1 && char.IsUpper(translation[1]) ? translation : char.ToLowerInvariant(translation[0]) + translation[1..];
 
         foreach (var pattern in this.patterns)
         {
-            if (Match(pattern.Parts, text) is { } values)
+            if (Match(pattern.Parts, text) is { } values && pattern.Fits(values))
                 return this.Fill(pattern, values, depth);
         }
 

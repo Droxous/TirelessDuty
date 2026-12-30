@@ -214,9 +214,9 @@ internal sealed class PartyPage
         Widgets.Text($"{party.Filled} of {party.Slots}", reason is null ? Theme.Good : Theme.Faint);
 
         ImGui.TableNextColumn();
-        Widgets.Text(party.Leader, reason is null ? Theme.Text : Theme.Faint);
+        Widgets.Said(party.Leader, reason is null ? Theme.Text : Theme.Faint);
         if (party.Comment.Length > 0)
-            Widgets.Wrapped(party.Comment, Theme.Muted);
+            Widgets.Said(party.Comment, Theme.Muted);
         if (reason is not null)
             Widgets.Wrapped(reason, Theme.Warning);
 

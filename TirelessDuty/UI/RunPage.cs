@@ -380,7 +380,7 @@ internal sealed class RunPage(App app, Widgets ui, Action openDuties, Action ope
             {
                 if (rules.Items.IndexOf(goal) is >= 0 and var at)
                     rules.Items[at] = goal with { Count = x };
-            }), $"you have {Bags.Count(goal.Id)}");
+            }), $"you have {Bags.CountWithWorn(goal.Id)}");
         }
 
         if (this.items.Draw("items", "Stop with an item") is { } item && rules.Items.All(x => x.Id != item))

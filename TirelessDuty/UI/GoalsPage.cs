@@ -28,6 +28,7 @@ internal sealed class GoalsPage
 
     // Going through the whole history on every frame would be a waste.
     private (string Levels, string Tomestones, DateTime At) forecast = ("", "", default);
+    private (int Runs, LevelRates Rates)? rates;
 
     public GoalsPage(App app, Widgets ui)
     {
@@ -111,10 +112,10 @@ internal sealed class GoalsPage
 
         if (this.ui.Button("drop", FontAwesomeIcon.Plus, "Put it on the list", Theme.Accent, this.duty != 0 && (this.wholeSet || this.item != 0 && !Collection.Has(this.item))))
         {
-            var entry = PlanEntry.Duty(this.duty, this.mode);
+            var entry = PlanEntry.Duty(this.duty, this.mode) with { UntilCollected = this.wholeSet, UntilItem = this.wholeSet ? 0 : this.item, UntilCount = this.wholeSet ? 0 : this.count };
             this.problem = this.app.Catalog.FindProblem(entry);
             if (this.problem is null)
-                this.Add(this.wholeSet ? entry with { UntilCollected = true } : entry with { UntilItem = this.item, UntilCount = this.count });
+                this.Add(entry);
         }
     }
 
@@ -134,6 +135,9 @@ internal sealed class GoalsPage
         var jobs = this.allJobs
             ? Gearsets.Sets().Where(x => JobGroups.RoleOf(x.Job) != JobRole.None && !JobGroups.IsLimited(x.Job) && x.Level >= Leveling.FirstLevel).DistinctBy(x => x.Job).Select(x => (x.Job, x.Level)).ToList()
             : [(Job: Player.JobId, Player.Level)];
+        var history = this.app.History.Runs;
+        if (this.rates?.Runs != history.Count)
+            this.rates = (history.Count, new LevelRates(history));
         var time = TimeSpan.Zero;
         var open = jobs.Where(x => x.Level < until).ToList();
         if (open.Count == 0)
@@ -141,7 +145,7 @@ internal sealed class GoalsPage
         foreach (var (job, at) in open)
         {
             var have = Svc.Data.GetExcelSheet<ClassJob>().GetRowOrDefault(job) is { } row ? Svc.PlayerState.GetClassJobExperience(row) : 0;
-            if (GoalForecast.Level(at, have, until, x => levels.GetRowOrDefault((uint)x)?.ExpToNext ?? 0, this.app.History.Runs) is not { } more)
+            if (this.rates.Value.Rates.TimeFor(at, have, until, x => levels.GetRowOrDefault((uint)x)?.ExpToNext ?? 0) is not { } more)
                 return $"{open.Count} jobs to go. How long that takes is known after the first runs.";
             time += more;
         }
@@ -156,7 +160,7 @@ internal sealed class GoalsPage
         var left = week.Most - week.Have;
         if (left <= 0)
             return $"All {week.Most} are earned.";
-        return GoalForecast.Tomestones(left, this.app.History.Runs) is { } time ? $"{left} are left, about {Length(time)}." : $"{left} are left.";
+        return GoalForecast.Tomestones(left, DateTime.UtcNow, this.app.History.Runs) is { } time ? $"{left} are left, about {Length(time)}." : $"{left} are left.";
     }
 
     private static string Length(TimeSpan time) => time.TotalHours >= 1 ? $"{(int)time.TotalHours} h {time.Minutes} min" : $"{Math.Max(time.Minutes, 1)} min";

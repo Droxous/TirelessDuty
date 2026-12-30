@@ -157,6 +157,12 @@ internal sealed class Session : IDisposable
     /// <summary>What a defeat asks for before it goes on, or none of it.</summary>
     private Care recovery;
     private DateTime recoverySince;
+
+    /// <summary>The path of this run ended in nowhere, even if the player finished the duty then.</summary>
+    private bool pathFailed;
+
+    /// <summary>The player was in the duty already, so it isn't left just to try it again.</summary>
+    private bool startedInside;
     private Routine? eating;
     private DateTime? dangerSince;
     private Dictionary<uint, int> bagsBefore = [];
@@ -262,6 +268,8 @@ internal sealed class Session : IDisposable
             // With all jobs done there is nothing to do, which is no problem.
             if (candidate is { IsLeveling: true, AllJobs: true } && Catalog.NextJob(candidate) is null)
                 continue;
+            if (candidate.IsWeekly && Player.WeeklyTomestones is { Most: > 0 } week && week.Have >= week.Most)
+                continue;
             if (this.catalog.FindProblem(this.catalog.Fit(candidate)) is { } reason)
                 return reason;
         }
@@ -323,6 +331,7 @@ internal sealed class Session : IDisposable
         this.entry = this.plan!.Entries[0];
         this.firstStep = step;
         this.givenPath = path;
+        this.startedInside = true;
         this.Go(Stage.InDuty);
         return null;
     }
@@ -408,6 +417,9 @@ internal sealed class Session : IDisposable
         if (!on)
             return;
         this.entrances.DeepDungeon.Forget();
+        // Crafting would be in the way when the player wants to accept.
+        if (this.Stage == Stage.Queueing)
+            this.EndWaiting();
         this.errands.Interrupt();
         this.bossMod.SetMoving(false);
     }
@@ -513,6 +525,7 @@ internal sealed class Session : IDisposable
         this.ownFavorites = this.config.Crucible.List;
         this.wasTold = false;
         this.gearTried.Clear();
+        this.startedInside = false;
         this.oneByOne = false;
         this.Reached = Milestones.None;
         this.TimesStuck = this.Defeats = 0;
@@ -652,7 +665,7 @@ internal sealed class Session : IDisposable
 
     private PlanEntry? ResolveTomestones(PlanEntry weekly)
     {
-        if (TomestoneSource.Choose(this.catalog.Duties, Player.Level, Player.ItemLevel, this.CanPlay, this.history.Runs) is { } best)
+        if (TomestoneSource.Choose(this.catalog.Duties, Player.Level, Player.ItemLevel, this.CanPlay, DateTime.UtcNow, this.history.Runs) is { } best)
             return PlanEntry.Duty(best.Id, EntryMode.Support);
         this.Refuse(weekly, "No dungeon with Duty Support that gives limited tomestones is unlocked, has a path and fits the gear.");
         return null;
@@ -837,7 +850,7 @@ internal sealed class Session : IDisposable
             (this.work, this.chore) = (null, null);
         }
 
-        if (Player.IsLoading || !Player.IsReady || !this.chores.TryDequeue(out var next) || !next.WorksInQueue || next.FindProblem() is not null || !next.IsNeeded())
+        if (Player.IsLoading || !Player.IsReady || !this.chores.TryDequeue(out var next) || !next.WorksInQueue || next is CraftChore && this.queuedWith == 0 || next.FindProblem() is not null || !next.IsNeeded())
             return;
         this.chore = next;
         this.work = new Routine(next.Run());
@@ -958,10 +971,14 @@ internal sealed class Session : IDisposable
                 this.Team.Send(TeamTopic.Leave);
                 // Leveling with all jobs goes on with the others.
                 if (this.plan!.Current is { AllJobs: true } all)
-                    this.Refuse(all with { Gearset = Gearsets.Current }, this.queue.Problem!);
+                    this.Refuse(all with { Gearset = this.queuedWith > 0 ? this.queuedWith : Gearsets.Current }, this.queue.Problem!);
                 else
                     this.Skip(this.entry, this.queue.Problem!, this.together);
-                this.Go(Stage.Preparing);
+                // Crafting may have changed the job, and the rest of the list is judged by it.
+                if (this.queuedWith > 0 && !Gearsets.IsWorn(this.queuedWith))
+                    this.StartErrand(this.errands.Wear(this.queuedWith), $"Changing to gearset {this.queuedWith}", null);
+                else
+                    this.Go(Stage.Preparing);
                 break;
         }
     }
@@ -1026,6 +1043,7 @@ internal sealed class Session : IDisposable
             return;
 
         this.Write(problem, true);
+        this.pathFailed = this.driver is PathDriver;
         if (this.mode == EntryMode.Matched)
         {
             // Nobody is left behind because of a path.
@@ -1046,8 +1064,8 @@ internal sealed class Session : IDisposable
     }
 
     /// <summary>The same path gets a second chance with what was learned. After that there has to be another one.</summary>
-    private bool CanTryAnotherWay() => this.noted is { } way && this.options is { Leave: true, Bare: false } &&
-        (way.Notes.Failures == 0 || this.paths.HasOther(this.Duty!.TerritoryId, way.Id));
+    private bool CanTryAnotherWay() => this.noted is { } way && this.options is { Leave: true, Bare: false } && !this.startedInside &&
+        (way.Notes.Failures == 0 || this.paths.ChoiceFor(this.Duty!.TerritoryId, Player.JobId) != way.Id && this.paths.HasOther(this.Duty.TerritoryId, way.Id));
 
     /// <summary>The ring closes again after a defeat. Nobody tells that it is open in a duty that was joined late.</summary>
     private bool IsOpen()
@@ -1141,6 +1159,7 @@ internal sealed class Session : IDisposable
             case DriveMode.Path:
                 var runner = new PathRunner(new PathCursor(path!.Path, style), isTeam ? this.Team.Pace() : null, notes);
                 this.noted = notes is null ? null : (path.Id, notes, runner);
+                this.pathFailed = false;
                 if (this.firstStep is { } first)
                     runner.StartAt(first);
                 else if (Svc.DutyState.IsDutyStarted)
@@ -1314,7 +1333,7 @@ internal sealed class Session : IDisposable
         }
 
         // Strangers don't wait.
-        var left = this.mode == EntryMode.Matched ? 0 : Cooldowns.SecondsLeft();
+        var left = this.mode == EntryMode.Matched || this.Drive == DriveMode.Follow || this.options.IsMember ? 0 : Cooldowns.SecondsLeft();
         if (left <= 0 || DateTime.UtcNow - this.recoverySince > RecoveryLimit)
         {
             this.recovery = Care.None;
@@ -1447,7 +1466,7 @@ internal sealed class Session : IDisposable
         MostLevel = Player.MostLevel,
         LevelOf = Gearsets.LevelOf,
         HasJobToLevel = x => Catalog.NextJob(x, this.unfit) is not null,
-        CountItem = Bags.Count,
+        CountItem = Bags.CountWithWorn,
         HasLearned = Collection.Has,
         KnowsSpell = BlueMagic.Knows,
         IsCollected = this.ChoreBook.Glamour.HasAllOf,
@@ -1474,7 +1493,8 @@ internal sealed class Session : IDisposable
                 ItemLevel = Player.ItemLevel,
                 Deaths = this.deaths,
                 Experience = this.before.Job == Player.JobId ? Math.Max(Player.Experience - this.before.Experience, 0) : 0,
-                Tomestones = this.tomestonesBefore.Have < this.tomestonesBefore.Most ? Math.Max(Player.WeeklyTomestones.Have - this.tomestonesBefore.Have, 0) : null,
+                // With fewer than before a new week has begun, and nothing can be told.
+                Tomestones = this.tomestonesBefore.Have < this.tomestonesBefore.Most && Player.WeeklyTomestones.Have - this.tomestonesBefore.Have is >= 0 and var earned ? earned : null,
                 Success = success,
                 Character = Svc.PlayerState.CharacterName,
             });
@@ -1493,8 +1513,8 @@ internal sealed class Session : IDisposable
         var memory = this.learned.Memory;
         if (success)
             memory.Won(duty.Id);
-        if (this.noted is { } way && (success || way.Runner.Problem is not null))
-            way.Notes.Finish(success);
+        if (this.noted is { } way && (success || this.pathFailed))
+            way.Notes.Finish(success && !this.pathFailed);
         foreach (var (item, count) in Bags.Counts())
         {
             if (count - this.bagsBefore.GetValueOrDefault(item) is > 0 and var more)

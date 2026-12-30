@@ -155,7 +155,7 @@ public sealed class RunPlan(IReadOnlyList<PlanEntry> entries, StopRules rules, D
     {
         if (this.Current is not { } first)
             return [];
-        if (!CanShare(first))
+        if (!CanShare(first) || !canQueue(first))
             return [this.current];
         var ids = new HashSet<uint> { first.Id };
         return

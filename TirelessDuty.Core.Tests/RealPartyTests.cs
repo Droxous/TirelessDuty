@@ -16,7 +16,8 @@ public class RealPartyTests
         var plan = new RunPlan(list, new StopRules(), Now);
         plan.Next(Facts);
         Assert.Equal([0, 3, 5], plan.Together(Facts, _ => true));
-        Assert.Equal([0, 5], plan.Together(Facts, x => x.Id == 6));
+        Assert.Equal([0, 5], plan.Together(Facts, x => x.Id is 1 or 6));
+        Assert.Equal([0], plan.Together(Facts, x => x.Id == 6));
         plan.Play(3);
         Assert.Same(list[3], plan.Current);
         plan.Finish(true);
@@ -118,6 +119,11 @@ public class RealPartyTests
         Fight(0.8f, Healer(0.3f));
         Assert.Equal(4, pull.MostEnemies);
         Fight(0.8f, Healer(0.8f), true);
+        Assert.Equal(4, pull.MostEnemies);
+        // The boss is dead, but the fight isn't over for a moment.
+        pull.Observe(true, true, 1, [Healer()]);
+        pull.Observe(true, false, 1, [Healer()]);
+        pull.Observe(false, false, 1, [Healer()]);
         Assert.Equal(4, pull.MostEnemies);
         Fight(0.8f, Healer(0.8f));
         Assert.Equal(8, pull.MostEnemies);

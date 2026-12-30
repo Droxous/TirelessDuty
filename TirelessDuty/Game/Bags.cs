@@ -54,6 +54,8 @@ internal static unsafe class Bags
     /// <summary>What there is of an item or a currency, whatever its quality, but without what is worn.</summary>
     public static int Count(uint id) => Read([.. Own, .. Armoury, InventoryType.Currency, InventoryType.Crystals]).Where(x => x.Id == id).Sum(x => x.Quantity);
 
+    public static int CountWithWorn(uint id) => Count(id) + Read([InventoryType.EquippedItems]).Where(x => x.Id == id).Sum(x => x.Quantity);
+
     /// <summary>How many there are of each item, without currencies.</summary>
     public static Dictionary<uint, int> Counts() => Read([.. Own, .. Armoury]).GroupBy(x => x.Id).ToDictionary(x => x.Key, x => x.Sum(y => y.Quantity));
 
@@ -91,7 +93,8 @@ internal static unsafe class Bags
     }
 
     /// <summary>All gear outside of what is worn, with what speaks for keeping each piece.</summary>
-    public static List<(BagItem Item, GearPiece Piece)> Gear(bool withArmoury)
+    /// <param name="wanted">What the player collects.</param>
+    public static List<(BagItem Item, GearPiece Piece)> Gear(bool withArmoury, IReadOnlySet<uint> wanted)
     {
         var inGearsets = Gearsets.Items();
         var sets = GearsetLevels();
@@ -118,7 +121,7 @@ internal static unsafe class Bags
                 IsUpgrade = sets.Any(x => jobs.Contains(x.Job) && item.Data.LevelEquip <= x.JobLevel && GearRules.IsUpgrade(level, slots, x.Worn)),
                 HasMateria = native->GetMateriaCount() > 0,
                 IsPersonal = native->GlamourId != 0 || native->Stains[0] != 0 || native->Stains[1] != 0 || native->Flags.HasFlag(InventoryItem.ItemFlags.CompanyCrestApplied),
-                IsKeepsake = keepsakes.Contains(item.Id),
+                IsKeepsake = keepsakes.Contains(item.Id) || wanted.Contains(item.Id),
                 IsBonded = IsBonded(item),
                 DesynthSkill = item.Data.Desynth > 0 && item.Id != Refused ? skills.GetValueOrDefault(item.Data.ClassJobRepair.RowId) : 0,
                 Seals = item.Data.Rarity is 2 or 3 or 7 ? SealsFor((uint)level) : 0,

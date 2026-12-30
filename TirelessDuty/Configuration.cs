@@ -233,6 +233,9 @@ public sealed class Configuration : IPluginConfiguration
     /// <summary>Buys what is missing for it from NPCs.</summary>
     public bool BuyGear { get; set; }
 
+    /// <summary>What is played for. None of it may be sold or taken apart.</summary>
+    public HashSet<uint> WantedItems() => [.. this.Plan.Select(x => x.UntilItem).Concat(this.Rules.Items.Select(x => x.Id)).Where(x => x != 0)];
+
     /// <summary>For one duty.</summary>
     public int MostGilForGear { get; set; } = 30000;
 

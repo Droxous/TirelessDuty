@@ -18,6 +18,7 @@ public class TranslatorTests
         ["Step {0} failed."] = "Schritt {0} ging schief.",
         ["Use {{braces}}"] = "Nimm {{Klammern}}",
         ["{0} {1}"] = "{1} {0}",
+        ["{0} of {1}"] = "{0} von {1}",
     }, true);
 
     [Theory]
@@ -36,6 +37,10 @@ public class TranslatorTests
     [InlineData("In the queue. Tanks 1/2. Meanwhile: Crafting", "In der Warteschlange. Tanks 1/2. Währenddessen: Handwerken")]
     [InlineData("Step 4 failed. Please walk on yourself. Tireless Duty goes on fighting.", "Schritt 4 ging schief. Bitte lauf selbst weiter. Tireless Duty kämpft weiter.")]
     [InlineData("Who knows? In the queue", "Who knows? In der Warteschlange")]
+    [InlineData("3 of 5", "3 von 5")]
+    [InlineData("The Tower of Babil", "The Tower of Babil")]
+    [InlineData("Farm party. .", "Farm party. .")]
+    [InlineData("come . . .", "come . . .")]
     [InlineData("Use {braces}", "Nimm {Klammern}")]
     public void Translates(string english, string german)
     {
@@ -44,6 +49,10 @@ public class TranslatorTests
     }
 
     [Fact]
-    public void OtherLanguagesGoOnInLowerCase() =>
-        Assert.Equal("en file", new Translator(new Dictionary<string, string> { ["In the queue"] = "En file" }).Translate("in the queue"));
+    public void OtherLanguagesGoOnInLowerCase()
+    {
+        var french = new Translator(new Dictionary<string, string> { ["In the queue"] = "En file", ["Damage"] = "DPS" });
+        Assert.Equal("en file", french.Translate("in the queue"));
+        Assert.Equal("DPS", french.Translate("damage"));
+    }
 }
