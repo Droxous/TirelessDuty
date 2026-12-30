@@ -182,6 +182,9 @@ public sealed class PathRunner(PathCursor cursor, IPathPace? pace = null, PathNo
     /// <summary>With as many enemies or fewer it walks on in a fight, to pull more. Zero for never.</summary>
     public int PullsUntil { get; set; }
 
+    /// <summary>Whether the path goes on through fights at the moment.</summary>
+    public bool IgnoresFights => !this.stopsForCombat;
+
     /// <summary>How often there was no way on, whatever helped then.</summary>
     public int TimesStuck { get; private set; }
 

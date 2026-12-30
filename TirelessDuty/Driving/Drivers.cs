@@ -35,11 +35,13 @@ internal interface IDriver
 /// <param name="waits">Whether it looks after others who come along.</param>
 /// <param name="withStrangers">Whether these are players who heal and need mana.</param>
 /// <param name="pullsMore">Whether it may pull more as long as the healer copes.</param>
-internal sealed class PathDriver(PathRunner runner, DutyPath path, World world, Character character, bool waits, bool withStrangers, bool pullsMore) : IDriver
+/// <param name="wallToWall">Whether it leaves fights with NPCs behind, because the player wants to pull everything at once.</param>
+internal sealed class PathDriver(PathRunner runner, DutyPath path, World world, Character character, bool waits, bool withStrangers, bool pullsMore, bool wallToWall) : IDriver
 {
     private static readonly TimeSpan EndLimit = TimeSpan.FromMinutes(3);
 
     private readonly PartyPacer pacer = new();
+    private readonly Escort escort = new();
     private readonly PartyRest rest = new();
     private readonly PullSize pull = new();
     private DateTime? endedAt;
@@ -57,6 +59,15 @@ internal sealed class PathDriver(PathRunner runner, DutyPath path, World world, 
     {
         character.KeepShooting();
         var party = waits ? Player.Companions() : [];
+        var npcs = waits && !withStrangers ? Player.Npcs() : [];
+        var order = new EscortOrder(EscortAct.GoOn);
+        if (npcs.Count > 0 && wallToWall)
+            party.AddRange(npcs);
+        else if (npcs.Count > 0)
+            order = this.escort.Decide(DateTime.UtcNow, new EscortFacts(Player.Position, Player.InCombat, world.InBossFight, runner.IgnoresFights, world.Health), npcs);
+        if (Player.IsReady && !Player.IsDead && this.Joins(order))
+            return;
+
         var resting = withStrangers ? this.rest.FindReason(DateTime.UtcNow, Player.InCombat, world.Health, party) : null;
         if (withStrangers && pullsMore)
         {
@@ -64,12 +75,26 @@ internal sealed class PathDriver(PathRunner runner, DutyPath path, World world, 
             runner.PullsUntil = this.pull.MostEnemies;
         }
 
-        var mayWalk = resting is null && (!waits || this.pacer.MayWalk(DateTime.UtcNow, Player.Position, party));
+        var mayWalk = resting is null && order.Act == EscortAct.GoOn && (!waits || this.pacer.MayWalk(DateTime.UtcNow, Player.Position, party));
         var state = runner.Update(DateTime.UtcNow, world, character, mayWalk);
         this.endedAt = state != RunnerState.Done || Player.InCombat ? null : this.endedAt ?? DateTime.UtcNow;
         this.Status = state == RunnerState.Done ? "At the end of the path" :
-            resting ?? (!mayWalk ? "Waiting for the party" :
+            resting ?? (!mayWalk && !Player.InCombat ? "Waiting for the party" :
             $"Step {runner.Progress.Number} of {runner.Progress.Count}: {(character.IsOpening ? "Opening a coffer" : Describe(runner.Step))}");
+    }
+
+    /// <summary>Goes to a fight of the NPCs. Returns true while it does.</summary>
+    private bool Joins(EscortOrder order)
+    {
+        var joins = order.Act switch
+        {
+            EscortAct.Return => character.WalkTo(order.At, 5) != WalkState.Failed,
+            EscortAct.Help => character.Help(order.At),
+            _ => false,
+        };
+        if (joins)
+            this.Status = order.Act == EscortAct.Return ? "Going back to the party, which is fighting" : "Helping the party in a fight";
+        return joins;
     }
 
     public void Skip() => runner.Skip(character);

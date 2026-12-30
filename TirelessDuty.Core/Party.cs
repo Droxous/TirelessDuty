@@ -44,6 +44,9 @@ public sealed record Companion(ulong Id, JobRole Role, Vector3 Position, bool Is
 
     /// <summary>From 0 to 1.</summary>
     public float Mana { get; init; } = 1;
+
+    /// <summary>In a fight, whether the character is in it or not. Only known of the game's NPCs.</summary>
+    public bool IsFighting { get; init; }
 }
 
 public static class Following
@@ -74,7 +77,9 @@ public static class Following
 public sealed class PartyPacer(float tooFar = 30, float closeEnough = 15, double patience = 15)
 {
     private DateTime? waitingSince;
-    private bool gaveUp;
+
+    /// <summary>How far the farthest one was when it stopped waiting, or null.</summary>
+    private float? gaveUpAt;
 
     public bool MayWalk(DateTime now, Vector3 position, IEnumerable<Companion> party)
     {
@@ -82,17 +87,20 @@ public sealed class PartyPacer(float tooFar = 30, float closeEnough = 15, double
         if (farthest <= closeEnough || this.waitingSince is null && farthest <= tooFar)
         {
             this.waitingSince = null;
-            this.gaveUp = false;
+            this.gaveUpAt = null;
             return true;
         }
 
-        if (this.gaveUp)
+        // It doesn't leave them behind for good, but waits again a little farther on.
+        if (this.gaveUpAt is { } last && farthest <= last + tooFar)
             return true;
+        this.gaveUpAt = null;
         this.waitingSince ??= now;
-        this.gaveUp = now - this.waitingSince >= TimeSpan.FromSeconds(patience);
-        if (this.gaveUp)
-            this.waitingSince = null;
-        return this.gaveUp;
+        if (now - this.waitingSince < TimeSpan.FromSeconds(patience))
+            return false;
+        this.waitingSince = null;
+        this.gaveUpAt = farthest;
+        return true;
     }
 }
 

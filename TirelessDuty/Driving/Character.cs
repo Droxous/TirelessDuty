@@ -165,6 +165,13 @@ internal sealed partial class Character(Navigation navigation, BossMod bossMod, 
         return true;
     }
 
+    /// <summary>Joins the fight at this place. Returns false when there is nobody to attack.</summary>
+    public bool Help(Vector3 place)
+    {
+        var enemy = World.Enemies(60).Where(x => x.StatusFlags.HasFlag(StatusFlags.InCombat)).MinBy(x => Vector3.Distance(x.Position, place));
+        return enemy is not null && this.Attack(enemy) != WalkState.Failed;
+    }
+
     /// <summary>Walks up to this enemy and attacks it.</summary>
     public WalkState Attack(IBattleNpc enemy)
     {
