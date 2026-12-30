@@ -37,6 +37,7 @@ internal sealed class PathDriver(PathRunner runner, int steps, World world, Char
 
     public void Update()
     {
+        character.KeepShooting();
         var mayWalk = this.pacer.MayWalk(DateTime.UtcNow, Player.Position, Player.Companions());
         var state = runner.Update(DateTime.UtcNow, world, character, mayWalk);
         this.endedAt = state != RunnerState.Done || Player.InCombat ? null : this.endedAt ?? DateTime.UtcNow;

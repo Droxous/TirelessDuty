@@ -42,6 +42,28 @@ public interface IPathActions
 
     /// <summary>Returns false while the list isn't there.</summary>
     bool PickOption(int index);
+
+    /// <summary>Returns false while there is no reward to answer.</summary>
+    bool AnswerReward(bool accept);
+
+    /// <summary>Walks in a straight line, wherever that leads.</summary>
+    WalkState WalkStraight(Vector3 point);
+
+    void UseAction(string type, uint id);
+
+    void Face(Vector3 point);
+
+    /// <summary>Returns false while there is no vote.</summary>
+    bool Vote(int option);
+
+    void SetBlueSpell(int number, bool on);
+
+    void SetBossModule(string name, bool on);
+
+    /// <summary>Marks the next enemy that isn't targeted yet.</summary>
+    void MarkNext(string sign);
+
+    void Shoot(bool on);
 }
 
 public enum RunnerState
@@ -64,7 +86,18 @@ public sealed class PathRunner(PathCursor cursor)
     private static readonly TimeSpan NoBoss = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan CofferLimit = TimeSpan.FromSeconds(15);
     private static readonly TimeSpan InteractLimit = TimeSpan.FromSeconds(20);
+    private static readonly TimeSpan MarkPause = TimeSpan.FromSeconds(0.6);
+    private static readonly TimeSpan JumpLimit = TimeSpan.FromSeconds(6);
     private const int WalkTries = 4;
+
+    /// <summary>The game's code for an action that isn't learned.</summary>
+    private const uint NotLearned = 573;
+
+    /// <summary>Stands for what a <see cref="StepKind.Remember"/> found.</summary>
+    public const string Remembered = "remembered";
+
+    /// <summary>With less health than this the character has to fight back.</summary>
+    private const float Hurt = 0.75f;
 
     /// <summary>Someone who is this far from where they died was sent back to the entrance.</summary>
     private const float SentBack = 30;
@@ -83,6 +116,8 @@ public sealed class PathRunner(PathCursor cursor)
     private bool acted;
     private Vector3? diedAt;
     private TimeSpan? shortcut;
+    private uint remembered;
+    private int marks;
 
     public int Index => cursor.Index;
 
@@ -125,7 +160,7 @@ public sealed class PathRunner(PathCursor cursor)
             return this.Next(actions);
 
         if (world.InCombat && this.stopsForCombat && step.Kind is not (StepKind.Boss or StepKind.WaitFor or StepKind.StopForCombat or
-                StepKind.Rotation or StepKind.Dodging or StepKind.Command or StepKind.Attack or StepKind.Target))
+                StepKind.Rotation or StepKind.Dodging or StepKind.Command or StepKind.Attack or StepKind.Target or StepKind.Outlast or StepKind.Shoot))
         {
             this.Release(actions);
             this.walkFailures = 0;
@@ -146,6 +181,14 @@ public sealed class PathRunner(PathCursor cursor)
         this.acting += passed;
         if (!this.Act(step, world, actions, passed, mayWalk, now, out var stuck))
             return stuck ?? RunnerState.Running;
+
+        if (step.Kind == StepKind.Tend && uint.TryParse(step.Arg(0), out var friend) &&
+            world.HealthOf(friend, int.TryParse(step.Arg(1), out var friends) ? friends : 1) < 1)
+        {
+            cursor.Jump("-1");
+            this.Reset(actions);
+            return RunnerState.Running;
+        }
 
         if (step.Kind == StepKind.GoToStep)
         {
@@ -341,6 +384,89 @@ public sealed class PathRunner(PathCursor cursor)
             case StepKind.Boss:
                 return this.Boss(step, world, actions, passed, mayWalk, now, out stuck);
 
+            case StepKind.AnswerReward:
+                return actions.AnswerReward(step.IsOn) || this.acting >= InteractLimit;
+
+            case StepKind.JumpTo:
+                if (PathStep.ParsePoint(step.Arg(0)) is not { } landing)
+                    return true;
+                var way = actions.WalkStraight(landing);
+                if (!this.acted && this.acting >= TimeSpan.FromMilliseconds(int.TryParse(step.Arg(1), out var delay) && delay > 0 ? delay : 100))
+                {
+                    this.acted = true;
+                    actions.Jump();
+                }
+
+                if ((!this.acted || way == WalkState.Walking) && this.acting < JumpLimit)
+                    return false;
+                actions.StopWalking();
+                return true;
+
+            case StepKind.UseAction:
+                if (step.Arg(0) is not { } type || !uint.TryParse(step.Arg(1), out var action) || world.ActionStatus(type, action) == NotLearned)
+                    return true;
+                if (world.ActionStatus(type, action) != 0 || !world.IsReady)
+                    return this.acting >= InteractLimit;
+                actions.UseAction(type, action);
+                return true;
+
+            case StepKind.Face:
+                if (PathStep.ParsePoint(step.Arg(0)) is { } view)
+                    actions.Face(view);
+                return true;
+
+            case StepKind.Vote:
+                // A vote that was just made closes the window for the next ones.
+                return actions.Vote(step.Number(0)) || this.acting >= TimeSpan.FromSeconds(2);
+
+            case StepKind.BlueSpell:
+                if (world.InCombat || !world.IsReady)
+                    return false;
+                if (int.TryParse(step.Arg(1), out var spell))
+                    actions.SetBlueSpell(spell, step.IsOn);
+                return true;
+
+            case StepKind.BossModule:
+                if (step.Arg(1) is { } module)
+                    actions.SetBossModule(module, step.IsOn);
+                return true;
+
+            case StepKind.Mark:
+                if (this.marks < step.Args.Count && this.acting >= MarkPause * this.marks)
+                    actions.MarkNext(step.Args[this.marks++]);
+                return this.marks >= step.Args.Count && this.acting >= MarkPause * this.marks;
+
+            case StepKind.Remember:
+                foreach (var pair in step.Args.Select(x => x.Split(':')))
+                {
+                    if (pair.Length != 2 || !uint.TryParse(pair[0], out var seen) || !uint.TryParse(pair[1], out var later) || world.Find(seen) is not { IsTargetable: true })
+                        continue;
+                    this.remembered = later;
+                    return true;
+                }
+
+                return this.acting >= InteractLimit;
+
+            case StepKind.Shoot:
+                actions.Shoot(step.IsOn);
+                return !step.IsOn || step.Args.Count < 2 || this.Interact(step, world, actions);
+
+            case StepKind.Tend:
+                actions.SetRotation(world.Health < Hurt);
+                return this.acting >= TimeSpan.FromSeconds(0.5);
+
+            case StepKind.Outlast:
+                if (uint.TryParse(step.Arg(0), out var guest) && world.Find(guest) is { } found)
+                {
+                    actions.SetRotation(world.Health < Hurt);
+                    if (!world.InCombat && world.IsReady)
+                        actions.WalkTo(found.Position, 3);
+                    return false;
+                }
+
+                actions.SetRotation(true);
+                return true;
+
             case StepKind.Unsupported:
                 stuck = this.Fail(actions, $"Step {cursor.Index} needs \"{step.Arg(0)}\", which Tireless Duty can't do.");
                 return false;
@@ -352,12 +478,15 @@ public sealed class PathRunner(PathCursor cursor)
 
     private bool Interact(PathStep step, IPathWorld world, IPathActions actions)
     {
-        uint[] ids = [.. step.Args.Select(x => uint.TryParse(x, out var id) ? id : 0).Where(x => x > 0)];
+        uint[] ids = [.. step.Args.Select(x => x == Remembered ? this.remembered : uint.TryParse(x, out var id) ? id : 0).Where(x => x > 0)];
         if (!world.IsReady)
         {
             // A cast, a talk, a cutscene or a loading screen: it worked. Only a question still has to be answered.
             this.busy = true;
-            actions.AnswerYesNo(true);
+            if (int.TryParse(step.Answer, out var option))
+                actions.PickOption(option);
+            else
+                actions.AnswerYesNo(step.Answer != "no");
             return false;
         }
 
@@ -416,7 +545,7 @@ public sealed class PathRunner(PathCursor cursor)
             this.Release(actions);
         this.spent = this.acting = this.calm = TimeSpan.Zero;
         this.walked = this.sawBoss = this.busy = this.acted = false;
-        this.walkFailures = 0;
+        this.walkFailures = this.marks = 0;
         this.walkAgain = default;
     }
 

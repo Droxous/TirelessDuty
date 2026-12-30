@@ -11,7 +11,7 @@ using GameObject = FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject;
 namespace TirelessDuty.Driving;
 
 /// <summary>What the character does in a duty.</summary>
-internal sealed class Character(Navigation navigation, BossMod bossMod, Rotation rotation) : IPathActions
+internal sealed partial class Character(Navigation navigation, BossMod bossMod, Rotation rotation, World world) : IPathActions
 {
     private const uint AutoAttack = 1;
     private const uint JumpAction = 2;
@@ -120,5 +120,5 @@ internal sealed class Character(Navigation navigation, BossMod bossMod, Rotation
     private static unsafe void UseGeneral(uint id) => ActionManager.Instance()->UseAction(ActionType.GeneralAction, id);
 
     private static bool IsGameCommand(string command) =>
-        command.Trim().Split(' ')[0].ToLowerInvariant() is "/ac" or "/action" or "/bow" or "/ebow" or "/kneel" or "/respect";
+        command.Trim().Split(' ')[0].ToLowerInvariant() is "/ac" or "/action" or "/bow" or "/ebow" or "/kneel" or "/respect" or "/vpose" or "/s";
 }

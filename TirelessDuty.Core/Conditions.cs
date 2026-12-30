@@ -31,6 +31,25 @@ public interface IPathWorld
 
     /// <summary>The closest object with this base id, or null.</summary>
     WorldObject? Find(uint baseId);
+
+    /// <summary>The own health from 0 to 1.</summary>
+    float Health { get; }
+
+    /// <summary>The way that was picked in a variant dungeon, or 0.</summary>
+    int Route { get; }
+
+    /// <summary>The lowest health among the closest ones with this base id, from 0 to 1. 1 when there are none.</summary>
+    float HealthOf(uint baseId, int count);
+
+    /// <summary>Whether something blocks the way, such as a closed door.</summary>
+    /// <param name="type">What the game library calls that kind of thing.</param>
+    bool IsBlocked(string type, ulong id);
+
+    /// <summary>How far an objective of the duty is, or null when there is none.</summary>
+    int? Objective(int index);
+
+    /// <summary>The game's code for why an action can't be used. Zero when it can.</summary>
+    uint ActionStatus(string type, uint id);
 }
 
 public readonly record struct WorldObject(Vector3 Position, bool IsTargetable, int EventState, uint MarkerIcon);
@@ -82,6 +101,10 @@ public static class Comparisons
 [JsonDerivedType(typeof(ObjectCondition), "object")]
 [JsonDerivedType(typeof(SpawnedCondition), "spawned")]
 [JsonDerivedType(typeof(DistanceCondition), "distance")]
+[JsonDerivedType(typeof(RouteCondition), "route")]
+[JsonDerivedType(typeof(BlockedCondition), "blocked")]
+[JsonDerivedType(typeof(ObjectiveCondition), "objective")]
+[JsonDerivedType(typeof(ActionCondition), "action")]
 [JsonDerivedType(typeof(NotCondition), "not")]
 [JsonDerivedType(typeof(AllCondition), "all")]
 [JsonDerivedType(typeof(AnyCondition), "any")]
@@ -169,6 +192,27 @@ public sealed record DistanceCondition(Place From, Place To, Comparison Comparis
     public override bool Holds(IPathWorld world) =>
         this.From.Resolve(world) is { } from && this.To.Resolve(world) is { } to &&
         this.Comparison.Holds(Vector3.Distance(from, to), this.Distance);
+}
+
+public sealed record RouteCondition(IReadOnlyList<int> Routes) : Condition
+{
+    public override bool Holds(IPathWorld world) => this.Routes.Contains(world.Route);
+}
+
+public sealed record BlockedCondition(string Type, ulong Id) : Condition
+{
+    public override bool Holds(IPathWorld world) => world.IsBlocked(this.Type, this.Id);
+}
+
+/// <summary>Never holds while there is no such objective.</summary>
+public sealed record ObjectiveCondition(int Index, Comparison Comparison, int Count) : Condition
+{
+    public override bool Holds(IPathWorld world) => world.Objective(this.Index) is { } count && this.Comparison.Holds(count, this.Count);
+}
+
+public sealed record ActionCondition(string Type, uint Id, uint Status) : Condition
+{
+    public override bool Holds(IPathWorld world) => world.ActionStatus(this.Type, this.Id) == this.Status;
 }
 
 public sealed record NotCondition(Condition Inner) : Condition
