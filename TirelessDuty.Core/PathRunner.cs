@@ -132,6 +132,10 @@ public sealed class PathRunner(PathCursor cursor, IPathPace? pace = null)
     private bool wentBack;
     private bool rebuilt;
     private bool started;
+    private bool touched;
+
+    /// <summary>The step that was begun. Whether it counts is only asked before.</summary>
+    private int? begun;
 
     public int Index => cursor.Index;
 
@@ -155,7 +159,7 @@ public sealed class PathRunner(PathCursor cursor, IPathPace? pace = null)
         if (this.WasDead(world, actions))
             return RunnerState.Running;
 
-        this.Step = cursor.Arrive(world);
+        this.Step = this.begun == cursor.Index && !cursor.IsDone ? cursor.Path.Steps[cursor.Index] : cursor.Arrive(world);
         if (pace is not null && !this.started)
         {
             if (pace.Start(cursor.Index) is not { } next)
@@ -175,8 +179,13 @@ public sealed class PathRunner(PathCursor cursor, IPathPace? pace = null)
         if (this.Step is not { } step)
         {
             this.Release(actions);
-            return RunnerState.Done;
+            if (pace?.HasMore() != true)
+                return RunnerState.Done;
+            this.started = false;
+            return RunnerState.Running;
         }
+
+        this.begun = cursor.Index;
 
         if (this.shortcut is { } used)
         {
@@ -579,7 +588,7 @@ public sealed class PathRunner(PathCursor cursor, IPathPace? pace = null)
         if (!world.IsReady)
         {
             // A cast, a talk, a cutscene or a loading screen: it worked. Only a question still has to be answered.
-            this.busy = true;
+            this.busy |= this.touched;
             if (int.TryParse(step.Answer, out var option))
                 actions.PickOption(option);
             else
@@ -589,7 +598,9 @@ public sealed class PathRunner(PathCursor cursor, IPathPace? pace = null)
 
         if (this.busy)
             return true;
-        return !actions.Interact(ids) && this.acting >= TimeSpan.FromSeconds(3) || this.acting >= InteractLimit;
+        var isThere = actions.Interact(ids);
+        this.touched |= isThere;
+        return !isThere && this.acting >= TimeSpan.FromSeconds(3) || this.acting >= InteractLimit;
     }
 
     private bool Boss(PathStep step, IPathWorld world, IPathActions actions, TimeSpan passed, bool mayWalk, DateTime now, out RunnerState? stuck)
@@ -653,7 +664,8 @@ public sealed class PathRunner(PathCursor cursor, IPathPace? pace = null)
             this.Release(actions);
         this.spent = this.acting = this.calm = this.looted = TimeSpan.Zero;
         this.stoodAt = null;
-        this.walked = this.sawBoss = this.busy = this.acted = this.started = false;
+        this.walked = this.sawBoss = this.busy = this.touched = this.acted = this.started = false;
+        this.begun = null;
         this.walkFailures = this.marks = 0;
         this.walkAgain = default;
     }

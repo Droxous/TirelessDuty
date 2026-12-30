@@ -129,9 +129,7 @@ internal sealed class PathEditor(App app, Widgets ui)
         ImGui.SameLine(0, 0);
         if (ui.IconButton("play", FontAwesomeIcon.Play, "Save, and play the duty from this step", Theme.Accent, isHere && Player.InDuty && !app.Session.IsRunning) && this.Save(stored, edit))
         {
-            app.Paths.Choose(edit.TerritoryId, Player.JobId, stored.Id);
-            app.ConfigChanged();
-            app.StartHere(at);
+            app.StartHere(at, edit.Finish());
         }
 
         ImGui.SetNextItemWidth(220 * app.Scale);

@@ -18,16 +18,25 @@ internal sealed class Team(Configuration config) : IDisposable
     private static readonly TimeSpan StateEvery = TimeSpan.FromSeconds(2);
     private static readonly TimeSpan InviteEvery = TimeSpan.FromSeconds(20);
 
+    /// <summary>A leader who says nothing for this long doesn't lead anymore.</summary>
+    private static readonly TimeSpan Silence = TimeSpan.FromSeconds(15);
+
     private readonly Dictionary<ulong, TeamMessage> states = [];
     private readonly Dictionary<ulong, DateTime> invited = [];
     private TeamServer? server;
     private TeamClient? client;
     private TeamLink? link;
-    private MemberPace pace = new();
+    private readonly MemberPace pace = new();
+    private readonly HashSet<TeamLink> known = [];
     private int sequence;
+    private int step;
+
+    /// <summary>For the leader what it said last, and for a member what it heard last.</summary>
+    private TeamMessage? course;
+    private DateTime ledAt;
     private TeamMessage? sent;
     private DateTime sentAt;
-    private (PlanEntry Entry, string? Path)? next;
+    private PlanEntry? next;
 
     public TeamRole Role { get; private set; }
 
@@ -35,6 +44,11 @@ internal sealed class Team(Configuration config) : IDisposable
     public string? LeaderName => this.link?.Other.Name;
 
     public string? Problem => this.client?.Problem;
+
+    /// <summary>For a member: whether the leader walks a path in this duty and says where to go.</summary>
+    public bool IsLed => this.Role == TeamRole.Member && this.course?.Path is not null && !this.IsLeaderSilent;
+
+    public bool IsLeaderSilent => DateTime.UtcNow - this.ledAt > Silence;
 
     /// <summary>For the leader: everyone who is connected, and how they are doing.</summary>
     public IEnumerable<(TeamIdentity Who, bool IsInParty, TeamMessage? State)> Members =>
@@ -78,7 +92,9 @@ internal sealed class Team(Configuration config) : IDisposable
         this.link = null;
         this.next = null;
         this.sent = null;
-        this.sequence = 0;
+        this.course = null;
+        this.sequence = this.step = 0;
+        this.known.Clear();
         this.states.Clear();
         this.invited.Clear();
         this.Role = TeamRole.Alone;
@@ -99,14 +115,42 @@ internal sealed class Team(Configuration config) : IDisposable
             : null;
     }
 
-    /// <summary>Tells the others what the leader queues for, and how to walk there.</summary>
-    public void Enter(PlanEntry entry, DutyPath? path)
+    /// <summary>Tells the others what the leader queues for.</summary>
+    public void Enter(PlanEntry entry)
     {
         if (this.server is null)
             return;
         // Until they say something new, nobody is free anymore.
         this.states.Clear();
-        this.server.Send(new TeamMessage(TeamTopic.Enter) { Entry = entry, Path = path is null ? null : PathFile.Write(path) });
+        this.course = null;
+        this.server.Send(new TeamMessage(TeamTopic.Enter) { Entry = entry });
+    }
+
+    /// <summary>Tells the others which path the leader walks in this duty, or that it doesn't walk one.</summary>
+    public void Lead(uint territory, DutyPath? path)
+    {
+        if (this.server is null)
+            return;
+        this.course = new TeamMessage(TeamTopic.Course)
+        {
+            Course = Guid.NewGuid().ToString("N"),
+            Territory = territory,
+            Path = path is null ? null : PathFile.Write(path),
+            Sequence = this.sequence,
+        };
+        this.server.Send(this.course);
+    }
+
+    /// <summary>For a member: whether the leader said by now how it goes through this duty, and the path if it has one.</summary>
+    public bool TryFindCourse(uint territory, out DutyPath? path)
+    {
+        path = null;
+        if (this.course is not { } heard || heard.Territory != territory)
+            return false;
+        path = ReadPath(heard.Path);
+        if (path is null)
+            this.course = heard with { Path = null };
+        return true;
     }
 
     public void Send(TeamTopic topic) => this.server?.Send(new TeamMessage(topic));
@@ -116,7 +160,7 @@ internal sealed class Team(Configuration config) : IDisposable
     {
         TeamRole.Leader => new LeaderPace(this.sequence, this.Playing, (number, step) =>
         {
-            this.sequence = number;
+            (this.sequence, this.step) = (number, step);
             this.server?.Send(new TeamMessage(TeamTopic.Step) { Sequence = number, Step = step });
         }),
         TeamRole.Member => this.pace,
@@ -158,8 +202,13 @@ internal sealed class Team(Configuration config) : IDisposable
 
     private void Lead(Session session)
     {
-        foreach (var member in this.server!.Links)
+        var links = this.server!.Links;
+        this.known.IntersectWith(links);
+        foreach (var member in links)
         {
+            // Whoever comes back in the middle of a duty has to know the way, too.
+            if (this.known.Add(member) && this.course is not null && session.IsLeading)
+                member.Send(this.course);
             while (member.TryReceive(out var message))
             {
                 if (message.Topic == TeamTopic.State)
@@ -171,7 +220,9 @@ internal sealed class Team(Configuration config) : IDisposable
         if (DateTime.UtcNow - this.sentAt > StateEvery)
         {
             this.sentAt = DateTime.UtcNow;
-            this.server.Send(new TeamMessage(TeamTopic.State));
+            var isLeading = session.IsLeading;
+            // The step again, for those who were away when it was announced.
+            this.server.Send(new TeamMessage(TeamTopic.State) { IsPlaying = isLeading, Sequence = isLeading ? this.sequence : 0, Step = isLeading ? this.step : 0 });
         }
 
         if (Player.InDuty || !Player.IsReady)
@@ -190,15 +241,20 @@ internal sealed class Team(Configuration config) : IDisposable
         if (this.client!.Link is not { } open)
         {
             this.link = null;
+            if (this.IsLeaderSilent)
+            {
+                this.next = null;
+                session.LoseLeader();
+            }
+
             return;
         }
 
         if (open != this.link)
         {
-            // The leader may be another one, who counts from the beginning.
             this.link = open;
-            this.pace = new MemberPace();
             this.sent = null;
+            this.ledAt = DateTime.UtcNow;
         }
 
         while (open.TryReceive(out var message))
@@ -207,7 +263,7 @@ internal sealed class Team(Configuration config) : IDisposable
         if (this.next is { } wanted && IsFree(session))
         {
             this.next = null;
-            if (session.Join(wanted.Entry, ReadPath(wanted.Path)) is { } problem)
+            if (session.Join(wanted) is { } problem)
                 Svc.Chat.PrintError($"This character can't come along: {problem}", "Tireless Duty");
         }
 
@@ -232,17 +288,32 @@ internal sealed class Team(Configuration config) : IDisposable
         {
             // Only a duty that is played with a party.
             case TeamTopic.Enter when message.Entry is { Mode: EntryMode.Matched or EntryMode.Unrestricted } entry:
-                this.next = (PlanEntry.Duty(entry.Id, entry.Mode) with { IsRoulette = entry.IsRoulette }, message.Path);
+                this.next = PlanEntry.Duty(entry.Id, entry.Mode) with { IsRoulette = entry.IsRoulette };
+                this.course = null;
+                this.ledAt = DateTime.UtcNow;
                 break;
+            case TeamTopic.Course:
+                this.ledAt = DateTime.UtcNow;
+                if (message.Course == this.course?.Course)
+                    break;
+                this.course = message;
+                this.pace.Begin(message.Sequence);
+                break;
+            case TeamTopic.State when message.IsPlaying:
             case TeamTopic.Step:
+                this.ledAt = DateTime.UtcNow;
                 this.pace.Announce(message.Sequence, message.Step);
                 break;
+            case TeamTopic.State when !session.IsInDuty:
+                this.ledAt = DateTime.UtcNow;
+                break;
             case TeamTopic.Leave:
+                this.next = null;
                 session.GiveUp("The leader gave up.");
                 break;
             case TeamTopic.Stop:
                 this.next = null;
-                session.Stop("Stopped, because the leader stopped.");
+                session.StopComingAlong("Stopped, because the leader stopped.");
                 break;
         }
     }

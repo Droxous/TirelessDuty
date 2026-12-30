@@ -5,6 +5,9 @@ public interface IPathPace
 {
     /// <summary>Asked before a step. Returns the step to do instead of it or the same one, or null to wait.</summary>
     int? Start(int step);
+
+    /// <summary>Asked at the end of the path. Returns whether there is something new to do after all.</summary>
+    bool HasMore();
 }
 
 /// <summary>What the leader knows about one of the others.</summary>
@@ -33,6 +36,8 @@ public sealed class LeaderPace(int last, Func<IEnumerable<Teammate>> members, Ac
         announce(++this.Sequence, step);
         return step;
     }
+
+    public bool HasMore() => false;
 }
 
 /// <summary>Does what the leader announces.</summary>
@@ -45,6 +50,11 @@ public sealed class MemberPace : IPathPace
     /// <summary>The last announcement that is done.</summary>
     public int Done { get; private set; }
 
+    /// <summary>A new duty begins. What was announced before it doesn't count anymore.</summary>
+    /// <param name="last">The number of the last announcement before it.</param>
+    public void Begin(int last) => (this.taken, this.announced, this.Done) = (last, last, last);
+
+    /// <summary>May be told the same several times.</summary>
     public void Announce(int sequence, int step)
     {
         if (sequence > this.announced)
@@ -58,5 +68,11 @@ public sealed class MemberPace : IPathPace
             return null;
         this.taken = this.announced;
         return this.next;
+    }
+
+    public bool HasMore()
+    {
+        this.Done = this.taken;
+        return this.announced > this.taken;
     }
 }

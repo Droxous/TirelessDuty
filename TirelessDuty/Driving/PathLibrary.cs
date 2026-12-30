@@ -13,6 +13,7 @@ internal sealed class PathLibrary
 {
     private readonly Configuration config;
     private volatile IReadOnlyList<StoredPath> all = [];
+    private int reading;
 
     public PathLibrary(Configuration config)
     {
@@ -36,6 +37,7 @@ internal sealed class PathLibrary
     public void Reload()
     {
         this.IsLoading = true;
+        var number = Interlocked.Increment(ref this.reading);
         Task.Run(() =>
         {
             try
@@ -44,7 +46,10 @@ internal sealed class PathLibrary
                 var read = Read(this.OwnFolder, true, ref unreadable);
                 if (this.config.UseAutoDutyPaths && Directory.Exists(this.AutoDutyFolder))
                     read.AddRange(Read(this.AutoDutyFolder, false, ref unreadable));
-                this.all = [.. read.OrderBy(x => x.Path.TerritoryId).ThenByDescending(x => x.IsOwn).ThenBy(x => x.Path.Name)];
+                // Something may have changed in the meantime, and then another one is reading already.
+                if (number != Volatile.Read(ref this.reading))
+                    return;
+                this.all = Sort(read);
                 this.Unreadable = unreadable;
             }
             catch (Exception e)
@@ -53,7 +58,8 @@ internal sealed class PathLibrary
             }
             finally
             {
-                this.IsLoading = false;
+                if (number == Volatile.Read(ref this.reading))
+                    this.IsLoading = false;
             }
         });
     }
@@ -93,7 +99,7 @@ internal sealed class PathLibrary
         for (var i = 2; File.Exists(file); i++)
             file = System.IO.Path.Combine(this.OwnFolder, $"({path.TerritoryId}) {name} {i}.json");
         File.WriteAllText(file, PathFile.Write(path));
-        this.Reload();
+        this.Replace(new StoredPath(file, path, true));
         return System.IO.Path.GetFileName(file);
     }
 
@@ -103,7 +109,7 @@ internal sealed class PathLibrary
         if (!stored.IsOwn)
             return;
         File.WriteAllText(stored.File, PathFile.Write(path));
-        this.Reload();
+        this.Replace(stored with { Path = path });
     }
 
     /// <summary>Only for paths of this plugin.</summary>
@@ -121,6 +127,16 @@ internal sealed class PathLibrary
 
         this.Reload();
     }
+
+    /// <summary>Right away, since reading everything again takes a moment.</summary>
+    private void Replace(StoredPath stored)
+    {
+        this.all = Sort(this.all.Where(x => x.File != stored.File).Append(stored));
+        this.Reload();
+    }
+
+    private static List<StoredPath> Sort(IEnumerable<StoredPath> paths) =>
+        [.. paths.OrderBy(x => x.Path.TerritoryId).ThenByDescending(x => x.IsOwn).ThenBy(x => x.Path.Name)];
 
     private static List<StoredPath> Read(string folder, bool isOwn, ref int unreadable)
     {

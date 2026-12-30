@@ -19,6 +19,9 @@ public enum TeamTopic
     /// <summary>The leader queues for a duty.</summary>
     Enter,
 
+    /// <summary>The leader is in the duty, and says which path it walks there. Without one the others just follow.</summary>
+    Course,
+
     /// <summary>The leader begins a step.</summary>
     Step,
     Leave,
@@ -36,6 +39,11 @@ public sealed record TeamMessage(TeamTopic Topic)
     public PlanEntry? Entry { get; init; }
 
     public string? Path { get; init; }
+
+    public uint Territory { get; init; }
+
+    /// <summary>Tells one course from another, since it may be sent again.</summary>
+    public string? Course { get; init; }
 
     public int Sequence { get; init; }
 
@@ -289,17 +297,22 @@ public sealed class TeamServer : IDisposable
 
     private async Task Accept()
     {
-        try
+        while (!this.closing.IsCancellationRequested)
         {
-            while (true)
+            try
             {
                 var client = await this.listener.AcceptTcpClientAsync(this.closing.Token).ConfigureAwait(false);
                 _ = this.LetIn(client);
             }
-        }
-        catch (Exception e) when (e is SocketException or OperationCanceledException or ObjectDisposedException)
-        {
-            // It was closed.
+            catch (SocketException)
+            {
+                // Someone was gone before it was accepted. The next one may still come in.
+                await Task.Delay(100).ConfigureAwait(false);
+            }
+            catch (Exception e) when (e is OperationCanceledException or ObjectDisposedException)
+            {
+                return;
+            }
         }
     }
 

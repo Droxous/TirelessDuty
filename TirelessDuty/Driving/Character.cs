@@ -13,6 +13,7 @@ namespace TirelessDuty.Driving;
 /// <summary>What the character does in a duty.</summary>
 internal sealed partial class Character(Navigation navigation, BossMod bossMod, Rotation rotation, World world) : IPathActions
 {
+    private bool walksForward;
     private const uint AutoAttack = 1;
     private const uint JumpAction = 2;
     private const float Reach = 3;
@@ -88,7 +89,26 @@ internal sealed partial class Character(Navigation navigation, BossMod bossMod, 
 
     public void SetDodging(bool on) => bossMod.Allow(on);
 
-    public void WalkForward(bool on) => GameChat.Send(on ? "/automove on" : "/automove off");
+    public void WalkForward(bool on)
+    {
+        if (on == this.walksForward)
+            return;
+        this.walksForward = on;
+        Run(on);
+    }
+
+    /// <summary>Stands still for a pause, and walks on afterwards.</summary>
+    public void Rest(bool on)
+    {
+        if (this.walksForward)
+            Run(!on);
+    }
+
+    private static void Run(bool on)
+    {
+        if (Svc.ClientState.IsLoggedIn)
+            GameChat.Send(on ? "/automove on" : "/automove off");
+    }
 
     public void Jump() => UseGeneral(JumpAction);
 
