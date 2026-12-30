@@ -57,6 +57,8 @@ internal sealed class Session : IDisposable
 
     private static readonly TimeSpan StartLimit = TimeSpan.FromSeconds(90);
     private static readonly TimeSpan LeaveLimit = TimeSpan.FromMinutes(2);
+    private static readonly TimeSpan RollLimit = TimeSpan.FromSeconds(60);
+    private static readonly TimeSpan LootArrives = TimeSpan.FromSeconds(4);
 
     /// <summary>The leader may take longer to load the duty.</summary>
     private static readonly TimeSpan LeaderLimit = TimeSpan.FromSeconds(60);
@@ -90,6 +92,13 @@ internal sealed class Session : IDisposable
 
     /// <summary>For leveling with all jobs: the gearsets that didn't work.</summary>
     private readonly HashSet<int> unfit = [];
+
+    /// <summary>What the player wore before a job was chosen for them, or zero. Entries without a choice go back to it.</summary>
+    private int ownGearset;
+
+    /// <summary>The list for the Crucible that was in use at the start.</summary>
+    private string? ownFavorites;
+    private DateTime lastCoffer;
     private bool turnsCamera;
 
     /// <summary>Whether the player got a message about the end already.</summary>
@@ -127,6 +136,9 @@ internal sealed class Session : IDisposable
     private DateTime stageSince;
     private DateTime nextLeave;
     private string? lastProblem;
+
+    /// <summary>Set once the list is over and only the own gearset is still to be put on.</summary>
+    private string? endReason;
     private PathRecorder? learning;
 
     public Session(Configuration config, Catalog catalog, PathLibrary paths, Navigation navigation, BossMod bossMod, Rotation rotation, RunHistory history, Messenger messenger)
@@ -450,6 +462,9 @@ internal sealed class Session : IDisposable
         this.plan = new RunPlan(entries, rules, DateTime.UtcNow);
         this.lastProblem = null;
         this.unfit.Clear();
+        this.ownGearset = 0;
+        this.endReason = null;
+        this.ownFavorites = this.config.Crucible.List;
         this.wasTold = false;
         this.StartedAt = DateTime.Now;
         this.Write("Started");
@@ -472,6 +487,12 @@ internal sealed class Session : IDisposable
             return;
         }
 
+        if (this.endReason is { } known)
+        {
+            this.EndPlan(known);
+            return;
+        }
+
         var choice = this.plan!.Next(this.Facts());
         if (choice.Entry is not { } next)
         {
@@ -480,7 +501,7 @@ internal sealed class Session : IDisposable
         }
 
         if (!this.options.IsMember)
-            next = this.catalog.Fit(next, this.unfit);
+            next = this.ChooseGearset(next);
         if (this.Team.Role == TeamRole.Leader && (next.IsLeveling || next.Mode is not (EntryMode.Matched or EntryMode.Unrestricted)))
         {
             this.Skip(next, "A team can only play with a real or an unrestricted party.");
@@ -501,13 +522,8 @@ internal sealed class Session : IDisposable
             return;
         }
 
-        if (next is { Mode: EntryMode.Crucible, Favorites.Length: > 0 } && next.Favorites != this.config.Crucible.List)
-        {
-            if (this.config.Crucible.Use(next.Favorites))
-                this.Write($"Using the list {next.Favorites}");
-            else
-                this.Write($"There is no list {next.Favorites} for the Crucible anymore, so {this.config.Crucible.List} stays in use.", true);
-        }
+        if (next.Mode == EntryMode.Crucible)
+            this.UseFavorites(next.Favorites.Length > 0 ? next.Favorites : this.ownFavorites!);
 
         if (next.Gearset > 0 && !Gearsets.IsWorn(next.Gearset))
         {
@@ -544,9 +560,7 @@ internal sealed class Session : IDisposable
     {
         if (leveling.UntilLevel > 0 && Player.Level >= Math.Min(leveling.UntilLevel, Player.MostLevel))
         {
-            // With all jobs the next one was chosen for its level, so this is only a moment until the game shows it.
-            if (!leveling.AllJobs)
-                this.plan!.Complete();
+            // The plan looked at the level already, so this is only the moment until the game shows the one of a new job.
             return null;
         }
 
@@ -576,7 +590,33 @@ internal sealed class Session : IDisposable
         return PlanEntry.Duty(best.Id, mode);
     }
 
-    private void StartErrand(Step step, string status, PlanEntry reason)
+    /// <summary>The entry with the gearset to play it with. Whoever changed the job for one entry has their own back for the next.</summary>
+    private PlanEntry ChooseGearset(PlanEntry next)
+    {
+        var fitting = this.catalog.Fit(next, this.unfit);
+        if (fitting.Gearset == 0 && this.ownGearset > 0)
+            return next with { Gearset = this.ownGearset };
+        if ((next.AllJobs || next.AsNeeded) && fitting.Gearset > 0 && this.ownGearset == 0 && !Gearsets.IsWorn(fitting.Gearset))
+            this.ownGearset = Gearsets.Current;
+        // A gearset that the player gave to an entry stays on, as it always did.
+        else if (!next.AllJobs && !next.AsNeeded && next.Gearset > 0)
+            this.ownGearset = 0;
+        return fitting;
+    }
+
+    private void UseFavorites(string name)
+    {
+        var crucible = this.config.Crucible;
+        if (name == crucible.List)
+            return;
+        if (crucible.Use(name))
+            this.Write($"Using the list {name}");
+        else
+            this.Write($"There is no list {name} for the Crucible anymore, so {crucible.List} stays in use.", true);
+    }
+
+    /// <param name="reason">The entry that is left out when it doesn't work, or null.</param>
+    private void StartErrand(Step step, string status, PlanEntry? reason)
     {
         this.work = new Routine([step]);
         this.Status = status;
@@ -584,8 +624,10 @@ internal sealed class Session : IDisposable
         {
             var problem = this.work?.Problem;
             this.work = null;
-            if (problem is not null)
+            if (problem is not null && reason is not null)
                 this.Refuse(reason, problem);
+            else if (problem is not null)
+                this.Write(problem, true);
             this.Go(Stage.Preparing);
         };
         this.Go(Stage.Errand);
@@ -663,6 +705,16 @@ internal sealed class Session : IDisposable
             return;
         }
 
+        var own = this.ownGearset;
+        this.ownGearset = 0;
+        if (own > 0 && Gearsets.Exists(own) && !Gearsets.IsWorn(own))
+        {
+            // Comes back here afterwards, whatever the rules would say about the other job.
+            this.endReason = reason;
+            this.StartErrand(this.errands.Wear(own), $"Changing back to gearset {own}", null);
+            return;
+        }
+
         this.DoChores(ChoreTime.After, () => this.Stop(reason));
         if (this.options.Bare)
             return;
@@ -730,7 +782,11 @@ internal sealed class Session : IDisposable
                 this.EndEntering();
                 // The others still wait for it.
                 this.Team.Send(TeamTopic.Leave);
-                this.Skip(this.entry, this.queue.Problem!);
+                // Leveling with all jobs goes on with the others.
+                if (this.plan!.Current is { AllJobs: true } all)
+                    this.Refuse(all with { Gearset = Gearsets.Current }, this.queue.Problem!);
+                else
+                    this.Skip(this.entry, this.queue.Problem!);
                 this.Go(Stage.Preparing);
                 break;
         }
@@ -933,9 +989,11 @@ internal sealed class Session : IDisposable
     /// <summary>What drops for a party has to be rolled on.</summary>
     private void RollLoot()
     {
-        if (this.mode is EntryMode.Matched or EntryMode.Unrestricted)
+        if (this.RollsLoot)
             this.lazyLoot.Update(this.config.Roll);
     }
+
+    private bool RollsLoot => this.mode is EntryMode.Matched or EntryMode.Unrestricted && this.config.Roll != LootRoll.Nothing && LazyLoot.IsAvailable;
 
     /// <summary>Returns true while the character can't do anything.</summary>
     private bool HandleDeath()
@@ -995,7 +1053,16 @@ internal sealed class Session : IDisposable
         var waited = DateTime.UtcNow - this.stageSince;
         if (this.options.Loot && Player.IsReady && waited < TimeSpan.FromSeconds(40) && this.character.OpenLastCoffers())
         {
+            this.lastCoffer = DateTime.UtcNow;
             this.Status = "Opening the last coffers";
+            return;
+        }
+
+        // What was in the coffer shows up a moment later.
+        if (this.RollsLoot && waited < RollLimit && (DateTime.UtcNow - this.lastCoffer < LootArrives || LazyLoot.IsOpen()))
+        {
+            this.navigation.Stop();
+            this.Status = "Rolling on the loot";
             return;
         }
 
@@ -1058,12 +1125,13 @@ internal sealed class Session : IDisposable
     /// <summary>A member of a team doesn't know, so it always counts on it.</summary>
     private bool HasMore() => this.options.IsMember || this.plan!.Next(this.Facts()).Entry is not null;
 
-    private PlanFacts Facts() => new(DateTime.UtcNow, Player.Level, this.options.Bare ? int.MaxValue : Player.FreeSlots, Catalog.HasBonus)
+    private PlanFacts Facts() => new(DateTime.UtcNow, this.ownGearset > 0 ? Gearsets.LevelOf(this.ownGearset) : Player.Level, this.options.Bare ? int.MaxValue : Player.FreeSlots, Catalog.HasBonus)
     {
         ItemLevel = Player.ItemLevel,
         IsRested = Player.IsRested,
         HasWeeklyTomestones = Player.WeeklyTomestones is { Most: > 0 } week && week.Have >= week.Most,
         MostLevel = Player.MostLevel,
+        LevelOf = Gearsets.LevelOf,
         HasJobToLevel = x => Catalog.NextJob(x, this.unfit) is not null,
         CountItem = Bags.Count,
         KnowsSpell = BlueMagic.Knows,
@@ -1115,10 +1183,11 @@ internal sealed class Session : IDisposable
         this.Write($"Left out {this.catalog.Name(refused)}: {problem}", true);
     }
 
-    /// <summary>With all jobs only the one of the moment is left out.</summary>
+    /// <summary>When the gearset was chosen here, only that one is left out, and another may do.</summary>
     private void Refuse(PlanEntry refused, string problem)
     {
-        if (refused is not { IsLeveling: true, AllJobs: true, Gearset: > 0 })
+        var wasChosen = refused.AllJobs || refused.AsNeeded && refused.Gearset != this.ownGearset;
+        if (!wasChosen || refused.Gearset == 0 || this.unfit.Contains(refused.Gearset))
         {
             this.Skip(refused, problem);
             return;
@@ -1207,6 +1276,9 @@ internal sealed class Session : IDisposable
         this.chores.Clear();
         this.afterwards = null;
         this.queuedAt = default;
+        if (this.ownFavorites is { } favorites && favorites != this.config.Crucible.List && this.config.Crucible.Use(favorites))
+            this.config.Save();
+        this.ownFavorites = null;
         if (this.turnsCamera)
             this.navigation.TurnCamera(false);
         this.turnsCamera = false;

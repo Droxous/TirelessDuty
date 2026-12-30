@@ -30,6 +30,8 @@ internal static unsafe class Gearsets
 
     public static uint JobOf(int number) => Exists(number) ? Module->GetGearset(number - 1)->ClassJob : 0u;
 
+    public static int LevelOf(int number) => Exists(number) ? Svc.PlayerState.GetClassJobLevel(Svc.Data.GetExcelSheet<ClassJob>().GetRow(JobOf(number))) : 0;
+
     public static void Wear(int number) => Module->EquipGearset(number - 1);
 
     /// <summary>Saves what is worn now to the gearset that is worn.</summary>

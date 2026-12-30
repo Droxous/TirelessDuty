@@ -77,6 +77,8 @@ internal static unsafe class Player
 
     public static int FreeSlots => (int)InventoryManager.Instance()->GetEmptySlotsInBag();
 
+    public static int PartySize => Facts(true).PartySize;
+
     public static PlayerFacts Facts(bool isUnlocked)
     {
         var leads = true;

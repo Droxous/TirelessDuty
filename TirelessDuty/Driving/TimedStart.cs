@@ -8,6 +8,9 @@ internal sealed class TimedStart(App app)
 {
     private static readonly TimeSpan Warning = TimeSpan.FromSeconds(30);
 
+    /// <summary>What was in the way for longer than this has priority.</summary>
+    private static readonly TimeSpan Patience = TimeSpan.FromMinutes(1);
+
     private DateTime nextLook;
     private DateTime? startsAt;
 
@@ -20,13 +23,20 @@ internal sealed class TimedStart(App app)
 
     public void Cancel() => this.startsAt = null;
 
+    /// <summary>To be called when the player changes the time, which counts for the next time and not for right now.</summary>
+    public void Changed()
+    {
+        this.Cancel();
+        app.Config.LastTimedStart = DateTime.Now;
+    }
+
     public void Update()
     {
         if (this.startsAt is { } start)
         {
-            if (app.Session.IsRunning)
+            if (app.Session.IsRunning || !Svc.ClientState.IsLoggedIn || DateTime.UtcNow > start + Patience)
                 this.startsAt = null;
-            else if (DateTime.UtcNow >= start && Player.IsLoggedIn && Player.IsReady)
+            else if (DateTime.UtcNow >= start && this.IsFree)
                 this.Start();
             return;
         }
@@ -34,7 +44,7 @@ internal sealed class TimedStart(App app)
         if (DateTime.UtcNow < this.nextLook)
             return;
         this.nextLook = DateTime.UtcNow.AddSeconds(5);
-        if (app.Session.IsRunning || !Player.IsLoggedIn || !Player.IsReady || Player.InDuty || Player.InCombat || !app.Config.Timer.IsDue(DateTime.Now, app.Config.LastTimedStart))
+        if (app.Session.IsRunning || !this.IsFree || !app.Config.Timer.IsDue(DateTime.Now, app.Config.LastTimedStart))
             return;
 
         app.Config.LastTimedStart = DateTime.Now;
@@ -44,6 +54,9 @@ internal sealed class TimedStart(App app)
         Messenger.Show(text);
         Svc.Chat.Print(text, "Tireless Duty");
     }
+
+    /// <summary>Whether neither the player nor Tireless is in the middle of something.</summary>
+    private bool IsFree => Player.IsLoggedIn && Player.IsReady && !Player.InDuty && !Player.InCombat && !app.Navigation.IsUsedByOthers && !app.Quests.IsBusy;
 
     private void Start()
     {

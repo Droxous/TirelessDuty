@@ -14,12 +14,14 @@ internal sealed class Quests
     private readonly ICallGateSubscriber<string, bool> start = Svc.PluginInterface.GetIpcSubscriber<string, bool>(Prefix + "StartSingleQuest");
     private readonly ICallGateSubscriber<bool> isRunning = Svc.PluginInterface.GetIpcSubscriber<bool>(Prefix + "IsRunning");
 
+    public bool IsBusy => Ipc.Ask(this.isRunning.InvokeFunc, false);
+
     /// <summary>Returns why it can't be done now, or null.</summary>
     public string? FindProblem(Quest quest)
     {
         if (!this.start.HasFunction)
             return "Tireless isn't installed.";
-        if (Ipc.Ask(this.isRunning.InvokeFunc, false))
+        if (this.IsBusy)
             return "Tireless is busy already.";
         var id = IdOf(quest);
         if (!Ipc.Ask(() => this.hasPath.InvokeFunc(id), false))

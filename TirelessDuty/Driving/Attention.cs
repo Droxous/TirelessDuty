@@ -36,9 +36,11 @@ internal sealed class Attention : IDisposable
             return;
 
         // Even in the middle of a talk the character stands still once it is told to.
-        if (this.config.WhenSpokenTo == WhenSpokenTo.Pause)
+        var pauses = this.config.WhenSpokenTo == WhenSpokenTo.Pause && !this.session.IsPaused;
+        if (pauses)
             this.session.Pause(true);
-        if (DateTime.UtcNow < this.quietUntil)
+        // Nobody should stand still without knowing it.
+        if (!pauses && DateTime.UtcNow < this.quietUntil)
             return;
         this.quietUntil = DateTime.UtcNow + Pause;
         var text = isTell ? "Somebody sent you a message." : "Somebody in your party is writing.";

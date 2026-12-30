@@ -372,16 +372,16 @@ internal sealed class RunPage(App app, Widgets ui, Action openDuties, Action ope
     private void DrawTimer()
     {
         var timer = app.Config.Timer;
-        this.Toggle("Start the list every day", timer.On, x => timer.On = x,
+        ui.Toggle("Start the list every day", timer.On, x => this.ChangeTimer(() => timer.On = x),
             "When you are in the game and nothing else is going on. You get a warning half a minute before. Duties with real players are left out, since nobody may be at the keyboard.");
         if (!timer.On)
             return;
-        ui.Number("hour", timer.Minute / 60, 0, 23, x => this.Change(() => timer.Minute = (x * 60) + (timer.Minute % 60)));
+        ui.Number("hour", timer.Minute / 60, 0, 23, x => this.ChangeTimer(() => timer.Minute = (x * 60) + (timer.Minute % 60)));
         ImGui.SameLine();
-        ui.Number("minute", timer.Minute % 60, 0, 59, x => this.Change(() => timer.Minute = (timer.Minute / 60 * 60) + x));
+        ui.Number("minute", timer.Minute % 60, 0, 59, x => this.ChangeTimer(() => timer.Minute = (timer.Minute / 60 * 60) + x));
         ImGui.SameLine();
         if (ui.Button("reset", FontAwesomeIcon.Sun, "After the daily reset"))
-            this.Change(() => timer.Minute = StartTimer.DailyReset(TimeZoneInfo.Local, DateTime.Today));
+            this.ChangeTimer(() => timer.Minute = StartTimer.DailyReset(TimeZoneInfo.Local, DateTime.Today));
         ui.Tooltip("When the daily bonuses come back, by the clock of this computer.");
         foreach (var day in Enum.GetValues<DayOfWeek>())
         {
@@ -389,7 +389,7 @@ internal sealed class RunPage(App app, Widgets ui, Action openDuties, Action ope
                 ImGui.SameLine();
             if (!ui.Chip(day.ToString()[..3], null, timer.Days.Count == 0 || timer.Days.Contains(day), Theme.Accent))
                 continue;
-            this.Change(() =>
+            this.ChangeTimer(() =>
             {
                 // An empty choice stands for all of them.
                 if (timer.Days.Count == 0)
@@ -403,6 +403,12 @@ internal sealed class RunPage(App app, Widgets ui, Action openDuties, Action ope
 
         if (app.Config.Plan.Count > 0 && TimedStart.Entries(app.Config.Plan).Count == 0)
             Widgets.Wrapped("Everything on the list is with real players, so there is nothing to start by itself.", Theme.Warning);
+    }
+
+    private void ChangeTimer(Action change)
+    {
+        app.TimedStart.Changed();
+        this.Change(change);
     }
 
     private void DrawEnd()

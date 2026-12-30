@@ -85,6 +85,7 @@ internal sealed class App : IDisposable
     {
         if (this.Session.IsRunning)
             return "Stop what is running first.";
+        this.TimedStart.Cancel();
         var problem = this.Profiles.Use(name);
         if (problem is null)
         {
