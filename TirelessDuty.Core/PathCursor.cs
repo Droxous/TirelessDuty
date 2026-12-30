@@ -1,12 +1,27 @@
 namespace TirelessDuty.Core;
 
 /// <summary>How a run is played, which decides about the steps that count.</summary>
-public sealed record RunStyle(bool Unsynced, bool WallToWall, bool Loot);
+public sealed record RunStyle(bool Unsynced, bool WallToWall, bool Loot)
+{
+    /// <summary>Leaves the coffers on the way alone.</summary>
+    public bool OnlyBossLoot { get; init; }
+
+    /// <summary>Goes this far off the way for a coffer. Zero only opens those that the path knows.</summary>
+    public float LootWithin { get; init; }
+
+    /// <summary>Someone who walks but doesn't get anywhere for this long is stuck. Zero never thinks so.</summary>
+    public TimeSpan StandsStill { get; init; }
+
+    /// <summary>How many steps to go back when there is no way on.</summary>
+    public int ReturnSteps { get; init; }
+}
 
 /// <summary>Goes through a path, one step at a time.</summary>
 public sealed class PathCursor(DutyPath path, RunStyle style)
 {
     public DutyPath Path => path;
+
+    public RunStyle Style => style;
 
     public int Index { get; private set; }
 
@@ -72,5 +87,5 @@ public sealed class PathCursor(DutyPath path, RunStyle style)
         (!step.Scope.HasFlag(StepScope.Synced) || !style.Unsynced) &&
         (!step.Scope.HasFlag(StepScope.Unsynced) || style.Unsynced) &&
         (!step.Scope.HasFlag(StepScope.WallToWall) || style.WallToWall) &&
-        (!step.Scope.HasFlag(StepScope.Loot) || style.Loot);
+        (!step.Scope.HasFlag(StepScope.Loot) || style is { Loot: true, OnlyBossLoot: false });
 }

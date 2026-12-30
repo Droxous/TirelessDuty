@@ -20,7 +20,10 @@ public interface IPathActions
     bool Interact(IReadOnlyList<uint> baseIds);
 
     /// <summary>Opens a closed coffer close by. Returns false when there is none.</summary>
-    bool OpenCoffer();
+    bool OpenCoffer(float radius);
+
+    /// <summary>Lets the navigation look at the surroundings again, because its map must be wrong.</summary>
+    void RebuildMap();
 
     /// <summary>Walks up to the closest enemy and attacks it. Returns false when there is none.</summary>
     bool Engage(float radius);
@@ -88,6 +91,10 @@ public sealed class PathRunner(PathCursor cursor)
     private static readonly TimeSpan InteractLimit = TimeSpan.FromSeconds(20);
     private static readonly TimeSpan MarkPause = TimeSpan.FromSeconds(0.6);
     private static readonly TimeSpan JumpLimit = TimeSpan.FromSeconds(6);
+    private static readonly TimeSpan BossLootLimit = TimeSpan.FromSeconds(40);
+    private const float CofferReach = 10;
+    private const float BossLootReach = 30;
+    private const float Stand = 1;
     private const int WalkTries = 4;
 
     /// <summary>The game's code for an action that isn't learned.</summary>
@@ -118,6 +125,12 @@ public sealed class PathRunner(PathCursor cursor)
     private TimeSpan? shortcut;
     private uint remembered;
     private int marks;
+    private TimeSpan looted;
+    private Vector3? stoodAt;
+    private DateTime stoodSince;
+    private int? stuckAt;
+    private bool wentBack;
+    private bool rebuilt;
 
     public int Index => cursor.Index;
 
@@ -171,6 +184,13 @@ public sealed class PathRunner(PathCursor cursor)
             this.spent += passed;
         if (this.spent > StepLimit)
             return this.Fail(actions, $"Step {cursor.Index} took too long.");
+
+        if (!this.walked && step.Kind == StepKind.Move && mayWalk && !world.InCombat && world.IsReady &&
+            cursor.Style is { Loot: true, OnlyBossLoot: false, LootWithin: > 0 and var reach } && actions.OpenCoffer(reach))
+        {
+            this.stoodAt = null;
+            return RunnerState.Running;
+        }
 
         if (!this.walked && step.Kind != StepKind.Boss)
         {
@@ -290,7 +310,14 @@ public sealed class PathRunner(PathCursor cursor)
         if (now < this.walkAgain)
             return RunnerState.Running;
 
-        switch (actions.WalkTo(at, step.Kind is StepKind.Interact or StepKind.Treasure ? 2 : 1))
+        var state = actions.WalkTo(at, step.Kind is StepKind.Interact or StepKind.Treasure ? 2 : 1);
+        if (state == WalkState.Walking && this.StandsStill(now, world.Position))
+        {
+            actions.StopWalking();
+            state = WalkState.Failed;
+        }
+
+        switch (state)
         {
             case WalkState.Arrived:
                 this.walked = true;
@@ -298,10 +325,54 @@ public sealed class PathRunner(PathCursor cursor)
                 return null;
             case WalkState.Failed:
                 this.walkAgain = now + WalkPause;
-                return ++this.walkFailures >= WalkTries ? this.Fail(actions, $"There is no way to step {cursor.Index}.") : RunnerState.Running;
+                return ++this.walkFailures >= WalkTries ? this.Rescue(actions) : RunnerState.Running;
             default:
                 return RunnerState.Running;
         }
+    }
+
+    private bool StandsStill(DateTime now, Vector3 position)
+    {
+        if (this.stoodAt is { } before && Vector3.Distance(before, position) < Stand)
+            return cursor.Style.StandsStill > TimeSpan.Zero && now - this.stoodSince >= cursor.Style.StandsStill && this.Forget();
+        (this.stoodAt, this.stoodSince) = (position, now);
+        return false;
+    }
+
+    private bool Forget()
+    {
+        this.stoodAt = null;
+        return true;
+    }
+
+    /// <summary>Tries another way to a step that can't be reached, before it gives up.</summary>
+    private RunnerState Rescue(IPathActions actions)
+    {
+        this.stuckAt = Math.Max(this.stuckAt ?? 0, cursor.Index);
+        this.walkFailures = 0;
+        if (!this.wentBack)
+        {
+            this.wentBack = true;
+            var back = 0;
+            // Nothing is done twice on the way back: a used door doesn't open again.
+            while (back < cursor.Style.ReturnSteps && cursor.Index - back - 1 >= 0 && cursor.Path.Steps[cursor.Index - back - 1].Kind is StepKind.Move or StepKind.Note)
+                back++;
+            if (back > 0)
+            {
+                cursor.Jump($"-{back}");
+                this.Reset(actions);
+                return RunnerState.Running;
+            }
+        }
+
+        if (!this.rebuilt)
+        {
+            this.rebuilt = true;
+            actions.RebuildMap();
+            return RunnerState.Running;
+        }
+
+        return this.Fail(actions, $"There is no way to step {cursor.Index}.");
     }
 
     /// <summary>Returns true when the step is done.</summary>
@@ -342,7 +413,7 @@ public sealed class PathRunner(PathCursor cursor)
                 return this.Interact(step, world, actions);
 
             case StepKind.Treasure:
-                return !world.IsReady ? this.acting >= CofferLimit : !actions.OpenCoffer() || this.acting >= CofferLimit;
+                return !world.IsReady ? this.acting >= CofferLimit : !actions.OpenCoffer(CofferReach) || this.acting >= CofferLimit;
 
             case StepKind.AnswerYesNo:
                 return actions.AnswerYesNo(step.IsOn) || this.acting >= InteractLimit;
@@ -509,7 +580,12 @@ public sealed class PathRunner(PathCursor cursor)
         if (this.sawBoss)
         {
             this.calm += passed;
-            return this.calm >= CalmAfterBoss;
+            if (this.calm < CalmAfterBoss)
+                return false;
+            if (!cursor.Style.Loot || this.looted >= BossLootLimit)
+                return true;
+            this.looted += passed;
+            return world.IsReady && !actions.OpenCoffer(BossLootReach);
         }
 
         if (!this.walked)
@@ -534,6 +610,12 @@ public sealed class PathRunner(PathCursor cursor)
 
     private RunnerState Next(IPathActions actions)
     {
+        if (cursor.Index >= this.stuckAt)
+        {
+            this.stuckAt = null;
+            this.wentBack = this.rebuilt = false;
+        }
+
         cursor.Advance();
         this.Reset(actions);
         return RunnerState.Running;
@@ -543,7 +625,8 @@ public sealed class PathRunner(PathCursor cursor)
     {
         if (this.forward)
             this.Release(actions);
-        this.spent = this.acting = this.calm = TimeSpan.Zero;
+        this.spent = this.acting = this.calm = this.looted = TimeSpan.Zero;
+        this.stoodAt = null;
         this.walked = this.sawBoss = this.busy = this.acted = false;
         this.walkFailures = this.marks = 0;
         this.walkAgain = default;

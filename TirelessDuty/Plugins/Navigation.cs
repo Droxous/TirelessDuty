@@ -185,6 +185,9 @@ internal sealed class Navigation : IDisposable
     /// <summary>Another plugin or the player walks somewhere with it.</summary>
     public bool IsUsedByOthers => Ipc.Ask(this.isPathing.InvokeFunc, false) && !Ipc.Ask(this.isOwn.InvokeFunc, false);
 
+    /// <summary>Its map of this place must be wrong. Until the new one is there <see cref="MapStatus"/> tells so.</summary>
+    public void RebuildMap() => Svc.Commands.ProcessCommand("/tln rebuild ground");
+
     public string DescribeFailure()
     {
         var last = Ipc.Ask(this.failure.InvokeFunc, default);

@@ -21,13 +21,22 @@ internal sealed class App : IDisposable
         this.Navigation = new Navigation();
         this.BossMod = new BossMod();
         this.Rotation = new Rotation(this.Config);
-        this.Session = new Session(this.Config, this.Catalog, this.Paths, this.Navigation, this.BossMod, this.Rotation);
+        this.Profiles = new Profiles(this.Config);
+        this.History = new RunHistory(Path.Combine(Svc.PluginInterface.GetPluginConfigDirectory(), "runs.jsonl"));
+        this.Session = new Session(this.Config, this.Catalog, this.Paths, this.Navigation, this.BossMod, this.Rotation, this.History);
         this.endpoints = new Endpoints(this);
         Svc.Framework.Update += this.OnUpdate;
+        Svc.ClientState.Login += this.OnLogin;
+        if (Svc.ClientState.IsLoggedIn)
+            this.OnLogin();
         Svc.PluginInterface.ActivePluginsChanged += this.OnPluginsChanged;
     }
 
     public Configuration Config { get; }
+
+    public Profiles Profiles { get; }
+
+    public RunHistory History { get; }
 
     public Catalog Catalog { get; }
 
@@ -52,8 +61,23 @@ internal sealed class App : IDisposable
 
     public void ConfigChanged()
     {
-        this.Config.Save();
+        this.Profiles.Save();
         this.endpoints.Refresh();
+    }
+
+    /// <summary>Switches to another profile. Returns why it can't, or null.</summary>
+    public string? UseProfile(string name)
+    {
+        if (this.Session.IsRunning)
+            return "Stop what is running first.";
+        var problem = this.Profiles.Use(name);
+        if (problem is null)
+        {
+            this.Paths.Reload();
+            this.endpoints.Refresh();
+        }
+
+        return problem;
     }
 
     public void StartPlan()
@@ -113,7 +137,9 @@ internal sealed class App : IDisposable
     public void Dispose()
     {
         Svc.PluginInterface.ActivePluginsChanged -= this.OnPluginsChanged;
+        Svc.ClientState.Login -= this.OnLogin;
         Svc.Framework.Update -= this.OnUpdate;
+        Rendering.Hide(false);
         this.endpoints.Dispose();
         this.Session.Dispose();
         this.Rotation.Dispose();
@@ -126,6 +152,7 @@ internal sealed class App : IDisposable
         try
         {
             this.Session.Update();
+            Rendering.Hide(this.Config.HideWorld && this.Session is { IsRunning: true, IsPaused: false });
             if (this.Recorder is { } recorder && Player.InDuty && !Player.IsLoading)
                 recorder.Observe(this.Session.Look());
         }
@@ -134,6 +161,17 @@ internal sealed class App : IDisposable
             Svc.Log.Error(e, "Tireless Duty stopped because of an error");
             this.Session.Stop("Stopped because of an error. The Dalamud log has the details.");
         }
+    }
+
+    private void OnLogin()
+    {
+        // A list that visits several characters goes on with what it started with.
+        if (this.Session.IsRunning || !this.Config.ProfileOf.TryGetValue(Svc.PlayerState.ContentId, out var name) || name == this.Config.Profile)
+            return;
+        if (this.UseProfile(name) is { } problem)
+            Svc.Chat.PrintError(problem, "Tireless Duty");
+        else
+            Svc.Chat.Print($"Using the profile {name}.", "Tireless Duty");
     }
 
     private void OnPluginsChanged(IActivePluginsChangedEventArgs args)

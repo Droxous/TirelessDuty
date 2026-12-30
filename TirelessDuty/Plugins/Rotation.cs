@@ -10,6 +10,8 @@ internal sealed class Rotation(Configuration config) : IDisposable
 
     /// <summary>Numbers of Wrath Combo's options.</summary>
     private const int InCombatOnly = 0;
+    private const int Targets = 1;
+    private const int Healing = 2;
     private const int AutoRez = 9;
     private const int AutoCleanse = 11;
     private const int IncludeNpcs = 12;
@@ -20,6 +22,9 @@ internal sealed class Rotation(Configuration config) : IDisposable
     private readonly ICallGateSubscriber<Guid, int> setJobReady = Svc.PluginInterface.GetIpcSubscriber<Guid, int>("WrathCombo.SetCurrentJobAutoRotationReady");
     private readonly ICallGateSubscriber<Guid, object, object, int> setOption = Svc.PluginInterface.GetIpcSubscriber<Guid, object, object, int>("WrathCombo.SetAutoRotationConfigState");
     private readonly ICallGateSubscriber<Guid, object> release = Svc.PluginInterface.GetIpcSubscriber<Guid, object>("WrathCombo.ReleaseControl");
+
+    /// <summary>Wrath Combo's number for whoever has the least health now.</summary>
+    private const int LowestCurrentHealth = 2;
 
     private RotationChoice used = RotationChoice.None;
     private Guid? lease;
@@ -59,7 +64,7 @@ internal sealed class Rotation(Configuration config) : IDisposable
                 Ipc.Ask(() => this.setState.InvokeFunc(id, on), 0);
                 break;
             case RotationChoice.RotationSolver:
-                Svc.Commands.ProcessCommand(on ? "/rotation Auto" : "/rotation Off");
+                Svc.Commands.ProcessCommand(on ? "/rotation Auto" + this.NameForSolver() : "/rotation Off");
                 break;
         }
     }
@@ -76,6 +81,19 @@ internal sealed class Rotation(Configuration config) : IDisposable
 
     public void Dispose() => this.Stop();
 
+    private Targeting Targeting => Game.Player.Role == Core.JobRole.Tank ? config.TankTargets : config.OtherTargets;
+
+    private string NameForSolver() => this.Targeting switch
+    {
+        Targeting.HighestMax => " HighMaxHP",
+        Targeting.LowestMax => " LowMaxHP",
+        Targeting.HighestCurrent => " HighHP",
+        Targeting.LowestCurrent => " LowHP",
+        Targeting.Nearest => " Nearest",
+        Targeting.Furthest => " Farthest",
+        _ => "",
+    };
+
     private bool StartWrath()
     {
         if (!Ipc.Ask(this.wrathReady.InvokeFunc, false))
@@ -88,6 +106,8 @@ internal sealed class Rotation(Configuration config) : IDisposable
         // It never starts a fight by itself: whoever leads does.
         foreach (var option in (int[])[InCombatOnly, AutoRez, AutoCleanse, IncludeNpcs])
             Ipc.Ask(() => this.setOption.InvokeFunc(id, option, true), 0);
+        Ipc.Ask(() => this.setOption.InvokeFunc(id, Healing, LowestCurrentHealth), 0);
+        Ipc.Ask(() => this.setOption.InvokeFunc(id, Targets, (int)this.Targeting), 0);
         return true;
     }
 }

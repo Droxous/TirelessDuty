@@ -70,8 +70,59 @@ public class PathRunnerTests
         this.world.Walks = WalkState.Failed;
         var runner = Run(Move(1));
         Assert.Equal(RunnerState.Running, this.world.Play(runner, 4));
-        Assert.Equal(RunnerState.Stuck, this.world.Play(runner, 10));
+        Assert.Equal(RunnerState.Stuck, this.world.Play(runner, 20));
         Assert.Contains("no way", runner.Problem);
+        Assert.Single(this.world.Log, x => x == "rebuild");
+    }
+
+    [Fact]
+    public void GoesBackWhenThereIsNoWay()
+    {
+        var runner = Run(Synced with { ReturnSteps = 5 }, Do(StepKind.Interact, "5"), Move(1), Move(2), Move(3));
+        while (runner.Index < 3)
+            this.world.Play(runner, 0.1);
+        this.world.Walks = WalkState.Failed;
+        this.world.Play(runner, 7);
+        // Not over the door that was used.
+        Assert.Equal(1, runner.Index);
+        this.world.Walks = null;
+        Assert.Equal(RunnerState.Done, this.world.Play(runner, 5));
+        Assert.DoesNotContain("rebuild", this.world.Log);
+    }
+
+    [Fact]
+    public void NoticesWhenItDoesNotGetAnywhere()
+    {
+        this.world.Walks = WalkState.Walking;
+        var runner = Run(Synced with { StandsStill = TimeSpan.FromSeconds(5) }, Move(1));
+        this.world.Play(runner, 4.5);
+        Assert.DoesNotContain("stop", this.world.Log);
+        this.world.Play(runner, 1);
+        Assert.Contains("stop", this.world.Log);
+        this.world.Walks = null;
+        Assert.Equal(RunnerState.Done, this.world.Play(runner, 5));
+    }
+
+    [Fact]
+    public void OpensTheCoffersOfABoss()
+    {
+        this.world.InCombat = this.world.InBossFight = true;
+        var runner = Run(At(1, StepKind.Boss), Move(2));
+        this.world.Play(runner, 1);
+        this.world.InCombat = this.world.InBossFight = false;
+        this.world.Coffers = 2;
+        Assert.Equal(RunnerState.Done, this.world.Play(runner, 10));
+        Assert.Equal(0, this.world.Coffers);
+    }
+
+    [Theory]
+    [InlineData(false, 0)]
+    [InlineData(true, 1)]
+    public void CoffersOnTheWayAreAChoice(bool onlyBosses, int left)
+    {
+        this.world.Coffers = 1;
+        this.world.Play(Run(Synced with { LootWithin = 20, OnlyBossLoot = onlyBosses }, Move(1), At(2, StepKind.Treasure) with { Scope = StepScope.Loot }), 5);
+        Assert.Equal(left, this.world.Coffers);
     }
 
     [Fact]

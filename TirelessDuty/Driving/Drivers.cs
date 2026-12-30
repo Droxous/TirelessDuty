@@ -23,12 +23,16 @@ internal interface IDriver
 }
 
 /// <summary>Leads along a path.</summary>
-internal sealed class PathDriver(PathRunner runner, int steps, World world, Character character) : IDriver
+internal sealed class PathDriver(PathRunner runner, DutyPath path, World world, Character character) : IDriver
 {
     private static readonly TimeSpan EndLimit = TimeSpan.FromMinutes(3);
 
     private readonly PartyPacer pacer = new();
     private DateTime? endedAt;
+
+    /// <summary>The next places to walk to.</summary>
+    public IEnumerable<(int Index, PathStep Step)> Ahead(int count) =>
+        path.Steps.Index().Skip(runner.Index).Where(x => x.Item.At is not null).Take(count).Select(x => (x.Index, x.Item));
 
     public string Status { get; private set; } = "";
 
@@ -43,7 +47,7 @@ internal sealed class PathDriver(PathRunner runner, int steps, World world, Char
         this.endedAt = state != RunnerState.Done || Player.InCombat ? null : this.endedAt ?? DateTime.UtcNow;
         this.Status = state == RunnerState.Done ? "At the end of the path" :
             !mayWalk ? "Waiting for the party" :
-            $"Step {runner.Index + 1} of {steps}: {Describe(runner.Step)}";
+            $"Step {runner.Index + 1} of {path.Steps.Count}: {Describe(runner.Step)}";
     }
 
     private static string Describe(PathStep? step) => step switch
@@ -109,7 +113,7 @@ internal sealed class FollowDriver(Navigation navigation, BossMod bossMod, Chara
         if (this.lostAt is { } door && this.UseDoor(door, distance))
             return;
 
-        if (config.Loot && !Player.InCombat && distance < Leash && character.OpenCoffer())
+        if (config.Loot && !Player.InCombat && distance < Leash && !config.OnlyBossLoot && character.OpenCoffer(10))
         {
             this.Status = "Opening a coffer";
             return;

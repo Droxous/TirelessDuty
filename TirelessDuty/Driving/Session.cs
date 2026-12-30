@@ -54,6 +54,7 @@ internal sealed class Session : IDisposable
     private readonly Navigation navigation;
     private readonly BossMod bossMod;
     private readonly Rotation rotation;
+    private readonly RunHistory history;
     private readonly DutyFinder finder = new();
     private readonly World world;
     private readonly Character character;
@@ -65,6 +66,7 @@ internal sealed class Session : IDisposable
     private PlanEntry? entry;
     private QueueMachine? queue;
     private bool submitted;
+    private DateTime enteredAt;
 
     /// <summary>The way into a duty that isn't in the Duty Finder.</summary>
     private Routine? entering;
@@ -86,9 +88,10 @@ internal sealed class Session : IDisposable
     private string? lastProblem;
     private PathRecorder? learning;
 
-    public Session(Configuration config, Catalog catalog, PathLibrary paths, Navigation navigation, BossMod bossMod, Rotation rotation)
+    public Session(Configuration config, Catalog catalog, PathLibrary paths, Navigation navigation, BossMod bossMod, Rotation rotation, RunHistory history)
     {
         this.config = config;
+        this.history = history;
         this.catalog = catalog;
         this.paths = paths;
         this.navigation = navigation;
@@ -108,6 +111,12 @@ internal sealed class Session : IDisposable
     public bool IsRunning => this.Stage != Stage.Idle;
 
     public string Status { get; private set; } = "Nothing is running";
+
+    /// <summary>Nothing happens until it is resumed. The game goes on, of course.</summary>
+    public bool IsPaused { get; private set; }
+
+    /// <summary>The path in use and the place in it, or null.</summary>
+    public PathDriver? PathDriver => this.driver as PathDriver;
 
     public RunPlan? Plan => this.plan;
 
@@ -202,15 +211,56 @@ internal sealed class Session : IDisposable
         if (this.Stage == Stage.Queueing && this.submitted && DutyFinder.State is not (ClientQueue.None or ClientQueue.InContent))
             DutyFinder.Withdraw();
         this.Release();
+        this.IsPaused = false;
         this.Stage = Stage.Idle;
         this.Status = reason;
         this.Write(reason);
         Svc.Chat.Print(reason, "Tireless Duty");
     }
 
+    public void Pause(bool on)
+    {
+        if (!this.IsRunning || on == this.IsPaused)
+            return;
+        this.IsPaused = on;
+        if (this.Stage == Stage.InDuty)
+            this.rotation.Set(!on);
+        if (!on)
+            return;
+        this.navigation.Stop();
+        this.bossMod.SetMoving(false);
+    }
+
+    /// <summary>Asks the game who can come along with Trust. Returns why it can't, or null.</summary>
+    public string? ReadScions()
+    {
+        if (this.IsRunning)
+            return "Something is running already.";
+        if (Player.InDuty || !Player.IsLoggedIn)
+            return "That isn't possible here.";
+        this.Begin([], new StopRules(), new SessionOptions());
+        this.work = new Routine(this.entrances.ReadScions());
+        this.Status = "Asking the game for the Scions";
+        this.afterwards = () =>
+        {
+            var problem = this.work?.Problem;
+            if (problem is null)
+            {
+                this.config.KnownScions = [.. this.entrances.Scions.Select(x => x.Name).Order()];
+                this.config.Save();
+            }
+
+            this.Stop(problem ?? $"Found {this.config.KnownScions.Count} Scions.");
+        };
+        this.Go(Stage.Errand);
+        return null;
+    }
+
     public void Update()
     {
         if (!this.IsRunning)
+            return;
+        if (this.IsPaused && Svc.ClientState.IsLoggedIn)
             return;
 
         if (!Svc.ClientState.IsLoggedIn && this.chore is not { ChangesCharacter: true })
@@ -331,7 +381,9 @@ internal sealed class Session : IDisposable
         }
 
         var level = Player.Level;
-        if (leveling.Mode == EntryMode.Trust)
+        // Trust starts later than Duty Support, which fills the time until then.
+        var mode = leveling.Mode == EntryMode.Trust && level < Leveling.FirstTrustLevel ? EntryMode.Support : leveling.Mode;
+        if (mode == EntryMode.Trust)
         {
             if (this.entrances.Scions.Count == 0)
             {
@@ -343,7 +395,7 @@ internal sealed class Session : IDisposable
             level = CompanionRules.LevelOf(this.entrances.Scions, Player.Role, level, this.config.Trust, this.config.TrustMembers);
         }
 
-        var best = Leveling.Choose(this.catalog.Duties, leveling.Mode, level, Player.Facts(true).ItemLevel,
+        var best = Leveling.Choose(this.catalog.Duties, mode, level, Player.Facts(true).ItemLevel,
             x => this.catalog.IsUnlocked(x) && this.paths.Find(x.TerritoryId) is not null);
         if (best is null)
         {
@@ -351,7 +403,7 @@ internal sealed class Session : IDisposable
             return null;
         }
 
-        return PlanEntry.Duty(best.Id, leveling.Mode);
+        return PlanEntry.Duty(best.Id, mode);
     }
 
     private void StartErrand(Step step, string status, PlanEntry reason)
@@ -577,19 +629,26 @@ internal sealed class Session : IDisposable
         this.wasDead = false;
         this.Write($"Entered {duty.Name}");
         this.rotation.Start();
-        this.bossMod.Start(Player.Role);
+        this.bossMod.Start(Player.Role, this.config);
+        this.enteredAt = DateTime.UtcNow;
 
-        var path = this.paths.Find(duty.TerritoryId);
+        var path = this.paths.Find(duty.TerritoryId, Player.JobId);
         var company = this.mode == EntryMode.Matched && duty.PartySize > 1;
         this.Drive = DriveRules.Choose(new DriveFacts(duty.Kind, Player.Role, this.mode, path is not null, company, this.config.LeadAsTank));
         switch (this.Drive)
         {
             case DriveMode.Path:
-                var style = new RunStyle(this.mode == EntryMode.Unrestricted, this.config.WallToWall && this.mode != EntryMode.Matched, this.options.Loot);
+                var style = new RunStyle(this.mode == EntryMode.Unrestricted, this.PullsWallToWall(), this.options.Loot)
+                {
+                    OnlyBossLoot = this.config.OnlyBossLoot,
+                    LootWithin = this.config.LootWithin,
+                    StandsStill = TimeSpan.FromSeconds(this.config.StuckAfter),
+                    ReturnSteps = this.config.StuckReturn,
+                };
                 var runner = new PathRunner(new PathCursor(path!.Path, style));
                 if (Svc.DutyState.IsDutyStarted)
                     runner.StartNear(Player.Position);
-                this.driver = new PathDriver(runner, path.Path.Steps.Count, this.world, this.character);
+                this.driver = new PathDriver(runner, path.Path, this.world, this.character);
                 this.Write($"Using the path {path.Path.Name}");
                 break;
             case DriveMode.Follow:
@@ -611,6 +670,13 @@ internal sealed class Session : IDisposable
             this.learning = new PathRecorder(duty.TerritoryId, $"{duty.Name} (learned)");
         return true;
     }
+
+    private bool PullsWallToWall() => this.mode switch
+    {
+        EntryMode.Matched => false,
+        EntryMode.Unrestricted => this.config.UnrestrictedWallToWall,
+        _ => this.config.WallToWall && (this.config.WallToWallJobs.Count == 0 || this.config.WallToWallJobs.Contains(Player.JobId)),
+    };
 
     private void UseHandsOff(string reason)
     {
@@ -727,6 +793,7 @@ internal sealed class Session : IDisposable
     private void RunDone()
     {
         this.SaveLearned();
+        this.Remember(true);
         this.plan!.Finish(true);
         this.lastProblem = null;
         this.Write($"{this.Duty?.Name ?? "The duty"} is done ({this.plan.Completed} so far)");
@@ -746,6 +813,33 @@ internal sealed class Session : IDisposable
         IsCollected = this.ChoreBook.Glamour.HasAllOf,
     };
 
+    private void Remember(bool success)
+    {
+        if (!this.config.KeepHistory || this.Duty is not { } duty)
+            return;
+        try
+        {
+            this.history.Add(new RunRecord
+            {
+                At = DateTime.UtcNow,
+                Seconds = (int)(DateTime.UtcNow - this.enteredAt).TotalSeconds,
+                Duty = duty.Id,
+                Name = duty.Name,
+                Mode = this.mode,
+                Job = Player.JobId,
+                Level = Player.Level,
+                ItemLevel = Player.ItemLevel,
+                Deaths = this.deaths,
+                Success = success,
+                Character = Svc.PlayerState.CharacterName,
+            });
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            Svc.Log.Error(e, "The run can't be written down");
+        }
+    }
+
     private void EndEntering()
     {
         this.entering?.Dispose();
@@ -763,6 +857,7 @@ internal sealed class Session : IDisposable
 
     private void RunFailed(string problem)
     {
+        this.Remember(false);
         this.plan!.Finish(false);
         this.lastProblem = problem;
         this.Write(problem);
