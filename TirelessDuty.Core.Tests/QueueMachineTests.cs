@@ -135,4 +135,17 @@ public class QueueMachineTests
         Assert.Empty(this.Play(ClientQueue.Queued));
         Assert.Equal(QueueOutcome.Failed, this.machine.Outcome);
     }
+
+    [Fact]
+    public void WaitsForTheLeaderAndNeverQueuesItself()
+    {
+        this.machine = new QueueMachine(new QueueOptions { OnlyAccepts = true });
+        Assert.Empty(this.Play(ClientQueue.None, 600));
+        Assert.Empty(this.Play(ClientQueue.Queued, 30));
+        // The leader left the queue and tries again.
+        Assert.Empty(this.Play(ClientQueue.None, 60));
+        Assert.Equal(QueueOutcome.Running, this.machine.Outcome);
+        Assert.Equal([QueueCommand.Accept], this.Play(ClientQueue.Ready, 4));
+        Assert.Equal([QueueCommand.Withdraw], this.Play(ClientQueue.Ready, 1, x => x with { PopProblem = "Another duty" }));
+    }
 }

@@ -35,6 +35,9 @@ internal sealed record SessionOptions
     public bool Loot { get; init; } = true;
 
     public bool Leave { get; init; } = true;
+
+    /// <summary>For a character who comes along with the leader of a team, and waits for the next duty afterwards.</summary>
+    public bool IsMember { get; init; }
 }
 
 /// <summary>Works through a plan: queues, plays, leaves, tidies up and goes on. Framework thread only.</summary>
@@ -70,6 +73,9 @@ internal sealed class Session : IDisposable
     private DateTime enteredAt;
     private int? firstStep;
 
+    /// <summary>What the leader of the team walks along.</summary>
+    private DutyPath? leadersPath;
+
     /// <summary>The way into a duty that isn't in the Duty Finder.</summary>
     private Routine? entering;
 
@@ -103,6 +109,7 @@ internal sealed class Session : IDisposable
         this.character = new Character(navigation, bossMod, rotation, this.world);
         this.errands = new Errands(navigation, this.character);
         this.entrances = new Entrances(config, catalog, this.errands);
+        this.Team = new Team(config);
         this.ChoreBook = new ChoreBook(config, this.errands, navigation);
         Svc.DutyState.DutyCompleted += this.OnCompleted;
         Svc.DutyState.DutyRecommenced += this.OnRecommenced;
@@ -131,6 +138,8 @@ internal sealed class Session : IDisposable
     public World World => this.world;
 
     public ChoreBook ChoreBook { get; }
+
+    public Team Team { get; }
 
     /// <summary>What happened, the latest last.</summary>
     public List<(DateTime Time, string Text)> Log { get; } = [];
@@ -207,10 +216,33 @@ internal sealed class Session : IDisposable
         return null;
     }
 
+    /// <summary>Comes along into a duty that the leader of the team queues for. Returns why it can't, or null.</summary>
+    public string? Join(PlanEntry wanted, DutyPath? path)
+    {
+        if (this.IsRunning)
+            return "Something is running already.";
+        if (this.FindPluginProblem() is { } problem)
+            return problem;
+        this.Begin([wanted], new StopRules { FreeSlots = 0 }, new SessionOptions { Loot = this.config.Loot, IsMember = true });
+        this.leadersPath = path;
+        this.Go(Stage.Preparing);
+        return null;
+    }
+
+    /// <summary>Leaves the duty without finishing it, and goes on with the list.</summary>
+    public void GiveUp(string reason)
+    {
+        if (this.Stage != Stage.InDuty || this.completed)
+            return;
+        this.lastProblem = reason;
+        this.Go(Stage.Leaving);
+    }
+
     public void Stop(string reason)
     {
         if (!this.IsRunning)
             return;
+        this.Team.Send(TeamTopic.Stop);
         // Only a queue that was started from here.
         if (this.Stage == Stage.Queueing && this.submitted && DutyFinder.State is not (ClientQueue.None or ClientQueue.InContent))
             DutyFinder.Withdraw();
@@ -262,6 +294,7 @@ internal sealed class Session : IDisposable
 
     public void Update()
     {
+        this.Team.Update(this);
         if (!this.IsRunning)
             return;
         if (this.IsPaused && Svc.ClientState.IsLoggedIn)
@@ -306,6 +339,7 @@ internal sealed class Session : IDisposable
         Svc.DutyState.DutyRecommenced -= this.OnRecommenced;
         if (this.IsRunning)
             this.Stop("Stopped, because Tireless Duty was switched off.");
+        this.Team.Dispose();
         this.finder.Dispose();
     }
 
@@ -335,6 +369,12 @@ internal sealed class Session : IDisposable
             return;
         }
 
+        if (this.Team.FindDelay() is { } delay && this.plan!.Entries.Count > 0)
+        {
+            this.Status = delay;
+            return;
+        }
+
         var choice = this.plan!.Next(this.Facts());
         if (choice.Entry is not { } next)
         {
@@ -342,7 +382,14 @@ internal sealed class Session : IDisposable
             return;
         }
 
-        if (this.catalog.FindProblem(next) is { } problem)
+        if (this.Team.Role == TeamRole.Leader && (next.IsLeveling || next.Mode is not (EntryMode.Matched or EntryMode.Unrestricted)))
+        {
+            this.Skip(next, "A team can only play with a real or an unrestricted party.");
+            return;
+        }
+
+        // Whether the party can go is up to its leader.
+        if (!this.options.IsMember && this.catalog.FindProblem(next) is { } problem)
         {
             // The rest of the list may still work.
             this.Skip(next, problem);
@@ -367,10 +414,13 @@ internal sealed class Session : IDisposable
         this.queue = new QueueMachine(new QueueOptions
         {
             // With NPCs nobody else is asked.
-            AutoAccept = this.config.AutoAccept || next.Mode is not (EntryMode.Matched or EntryMode.Unrestricted),
+            AutoAccept = this.config.AutoAccept || this.options.IsMember || next.Mode is not (EntryMode.Matched or EntryMode.Unrestricted),
             AcceptDelay = TimeSpan.FromSeconds(next.Mode == EntryMode.Matched ? this.config.AcceptDelay : 1),
-            LongestWait = TimeSpan.FromMinutes(next.Mode == EntryMode.Matched ? this.config.LongestWait : 0),
+            LongestWait = TimeSpan.FromMinutes(next.Mode == EntryMode.Matched && !this.options.IsMember ? this.config.LongestWait : 0),
+            OnlyAccepts = this.options.IsMember,
         });
+        if (this.Team.Role == TeamRole.Leader)
+            this.Team.Enter(next, this.catalog.Duty(next.Id) is { } known && !next.IsRoulette ? this.paths.Find(known.TerritoryId, Player.JobId)?.Path : null);
         this.Write($"Queueing for {this.catalog.Name(next)}");
         this.Go(Stage.Queueing);
     }
@@ -483,6 +533,12 @@ internal sealed class Session : IDisposable
     /// <summary>Everything is done, so what comes last follows.</summary>
     private void EndPlan(string reason)
     {
+        if (this.options.IsMember)
+        {
+            this.Stop("Ready for the next duty of the team.");
+            return;
+        }
+
         this.DoChores(ChoreTime.After, () => this.Stop(reason));
         if (!this.options.Bare)
             this.chores.Enqueue(new EndChore(this.config));
@@ -636,9 +692,13 @@ internal sealed class Session : IDisposable
         this.bossMod.Start(Player.Role, this.config);
         this.enteredAt = DateTime.UtcNow;
 
-        var path = this.paths.Find(duty.TerritoryId, Player.JobId);
-        var company = this.mode == EntryMode.Matched && duty.PartySize > 1;
-        this.Drive = DriveRules.Choose(new DriveFacts(duty.Kind, Player.Role, this.mode, path is not null, company, this.config.LeadAsTank));
+        var path = this.leadersPath is { } shared && shared.TerritoryId == duty.TerritoryId
+            ? new StoredPath("", shared, false)
+            : this.paths.Find(duty.TerritoryId, Player.JobId);
+        var isTeam = this.Team.Role != TeamRole.Alone;
+        // A team walks together. Without that, whoever isn't the tank follows.
+        var company = !isTeam && this.mode == EntryMode.Matched && duty.PartySize > 1;
+        this.Drive = DriveRules.Choose(new DriveFacts(duty.Kind, Player.Role, isTeam ? EntryMode.Unrestricted : this.mode, path is not null, company, this.config.LeadAsTank));
         var style = new RunStyle(this.mode == EntryMode.Unrestricted, this.PullsWallToWall(), this.options.Loot)
         {
             OnlyBossLoot = this.config.OnlyBossLoot,
@@ -654,13 +714,13 @@ internal sealed class Session : IDisposable
                     () => this.completed = true);
                 break;
             case DriveMode.Path:
-                var runner = new PathRunner(new PathCursor(path!.Path, style));
+                var runner = new PathRunner(new PathCursor(path!.Path, style), this.Team.Pace());
                 if (this.firstStep is { } first)
                     runner.StartAt(first);
                 else if (Svc.DutyState.IsDutyStarted)
                     runner.StartNear(Player.Position);
                 this.firstStep = null;
-                this.driver = new PathDriver(runner, path.Path, this.world, this.character);
+                this.driver = new PathDriver(runner, path.Path, this.world, this.character, this.Team.Role != TeamRole.Member);
                 this.Write($"Using the path {path.Path.Name}");
                 break;
             case DriveMode.Follow:
@@ -733,7 +793,7 @@ internal sealed class Session : IDisposable
 
         // With other players only a raise is accepted, since they may still need the character where it is.
         var raised = Svc.Objects.LocalPlayer?.StatusList.Any(x => RaiseStatuses.Contains(x.StatusId)) == true;
-        if (DateTime.UtcNow - this.deadSince > TimeSpan.FromSeconds(raised ? 2 : 6) && (raised || !company))
+        if (DateTime.UtcNow - this.deadSince > TimeSpan.FromSeconds(raised ? 2 : 6) && (raised || !company || this.Team.AreAllDead()))
         {
             this.deadSince = DateTime.UtcNow;
             GameUi.Answer(true);
@@ -814,7 +874,8 @@ internal sealed class Session : IDisposable
         this.DoChores(this.HasMore() ? ChoreTime.Between : ChoreTime.Never, () => this.Go(Stage.Preparing));
     }
 
-    private bool HasMore() => this.plan!.Next(this.Facts()).Entry is not null;
+    /// <summary>A member of a team doesn't know, so it always counts on it.</summary>
+    private bool HasMore() => this.options.IsMember || this.plan!.Next(this.Facts()).Entry is not null;
 
     private PlanFacts Facts() => new(DateTime.UtcNow, Player.Level, this.options.Bare ? int.MaxValue : Player.FreeSlots, Catalog.HasBonus)
     {
@@ -932,6 +993,7 @@ internal sealed class Session : IDisposable
         this.EndRun();
         this.finder.Finish();
         this.entry = null;
+        this.leadersPath = null;
         this.queue = null;
         this.EndEntering();
         this.work?.Dispose();
@@ -943,6 +1005,8 @@ internal sealed class Session : IDisposable
 
     private void Go(Stage stage)
     {
+        if (stage == Stage.Leaving && !this.completed)
+            this.Team.Send(TeamTopic.Leave);
         this.Stage = stage;
         this.stageSince = DateTime.UtcNow;
         this.nextLeave = default;

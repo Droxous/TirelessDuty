@@ -4,6 +4,7 @@ using Dalamud.Interface;
 using Dalamud.Interface.Utility.Raii;
 using TirelessDuty.Core;
 using TirelessDuty.Crucible;
+using TirelessDuty.Driving;
 using TirelessDuty.Plugins;
 
 namespace TirelessDuty.UI;
@@ -30,6 +31,7 @@ internal sealed class SettingsPage(App app, Widgets ui)
     private readonly CruciblePanel crucible = new(app, ui);
     private string profileName = "";
     private string? profileProblem;
+    private string? teamProblem;
     private string? deleting;
 
     private Configuration Config => app.Config;
@@ -44,6 +46,7 @@ internal sealed class SettingsPage(App app, Widgets ui)
         this.DrawTab("Fighting", this.DrawFighting);
         this.DrawTab("Companions", this.DrawCompanions);
         this.DrawTab("Crucible", this.crucible.Draw);
+        this.DrawTab("Team", this.DrawTeam);
         this.DrawTab("Profiles", this.DrawProfiles);
         this.DrawTab("Display", this.DrawDisplay);
         this.DrawTab("Other plugins", this.DrawPlugins);
@@ -224,6 +227,64 @@ internal sealed class SettingsPage(App app, Widgets ui)
 
         ui.SectionTitle("Squadron");
         this.Toggle("Take the lowest members along", this.Config.LevelSquadron, x => this.Config.LevelSquadron = x, "Off: whoever is picked in the squadron's window.");
+    }
+
+    private void DrawTeam()
+    {
+        var team = app.Session.Team;
+        ui.SectionTitle("Several of your own characters", "Each one runs in its own game with Tireless Duty. One of them leads, and the others come along: into the party, into the queue and step by step along the path.");
+        foreach (var role in Enum.GetValues<TeamRole>())
+        {
+            if (role != TeamRole.Alone)
+                ImGui.SameLine();
+            if (ImGui.RadioButton(role switch
+                {
+                    TeamRole.Leader => "Lead",
+                    TeamRole.Member => "Come along",
+                    _ => "Alone",
+                }, team.Role == role) && team.Role != role)
+                this.teamProblem = team.Start(role);
+        }
+
+        if (this.teamProblem is not null)
+            Widgets.Wrapped(this.teamProblem, Theme.Warning);
+
+        switch (team.Role)
+        {
+            case TeamRole.Leader:
+                var members = team.Members.ToList();
+                if (members.Count == 0)
+                    Widgets.Text("Nobody is connected yet.", Theme.Muted);
+                foreach (var (who, isInParty, state) in members)
+                {
+                    Widgets.Text(who.Name, Theme.Text);
+                    ImGui.SameLine();
+                    Widgets.Text(!isInParty ? "not in the party yet" : state is { IsPlaying: true } ? "on the way" : state is { IsFree: true } ? "ready" : "busy", Theme.Muted);
+                }
+
+                break;
+            case TeamRole.Member:
+                Widgets.Text(team.LeaderName is { } leader ? $"Following {leader}" : team.Problem ?? "Looking for the leader", team.LeaderName is null ? Theme.Warning : Theme.Good);
+                break;
+        }
+
+        ui.SectionTitle("Connection", "Leave the team to change this.");
+        using var disabled = ImRaii.Disabled(team.Role != TeamRole.Alone);
+        this.Input("Password", this.Config.TeamPassword, x => this.Config.TeamPassword = x);
+        ui.Tooltip("Has to be the same for the whole team. It isn't sent, but only use this in a network that you trust.");
+        this.Input("Address of the leader", this.Config.TeamAddress, x => this.Config.TeamAddress = x);
+        ui.Tooltip("127.0.0.1 is this computer.");
+        this.Number("is the port", this.Config.TeamPort, 1024, 65535, x => this.Config.TeamPort = x);
+        this.Toggle("When leading, let other computers in", this.Config.TeamFromOutside, x => this.Config.TeamFromOutside = x);
+    }
+
+    private void Input(string label, string value, Action<string> set)
+    {
+        ImGui.SetNextItemWidth(ComboWidth * app.Scale);
+        if (ImGui.InputText(label, ref value, 100))
+            set(value.Trim());
+        if (ImGui.IsItemDeactivatedAfterEdit())
+            app.ConfigChanged();
     }
 
     private void DrawProfiles()

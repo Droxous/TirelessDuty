@@ -23,7 +23,7 @@ internal interface IDriver
 }
 
 /// <summary>Leads along a path.</summary>
-internal sealed class PathDriver(PathRunner runner, DutyPath path, World world, Character character) : IDriver
+internal sealed class PathDriver(PathRunner runner, DutyPath path, World world, Character character, bool waits) : IDriver
 {
     private static readonly TimeSpan EndLimit = TimeSpan.FromMinutes(3);
 
@@ -42,7 +42,7 @@ internal sealed class PathDriver(PathRunner runner, DutyPath path, World world, 
     public void Update()
     {
         character.KeepShooting();
-        var mayWalk = this.pacer.MayWalk(DateTime.UtcNow, Player.Position, Player.Companions());
+        var mayWalk = !waits || this.pacer.MayWalk(DateTime.UtcNow, Player.Position, Player.Companions());
         var state = runner.Update(DateTime.UtcNow, world, character, mayWalk);
         this.endedAt = state != RunnerState.Done || Player.InCombat ? null : this.endedAt ?? DateTime.UtcNow;
         this.Status = state == RunnerState.Done ? "At the end of the path" :

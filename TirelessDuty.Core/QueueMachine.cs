@@ -46,6 +46,9 @@ public sealed record QueueOptions
     public TimeSpan LongestWait { get; init; }
 
     public int Attempts { get; init; } = 3;
+
+    /// <summary>The leader of the party queues, so this only waits for it.</summary>
+    public bool OnlyAccepts { get; init; }
 }
 
 public enum QueueCommand
@@ -129,6 +132,15 @@ public sealed class QueueMachine(QueueOptions options)
 
     private QueueCommand Submit(QueueSnapshot game)
     {
+        if (options.OnlyAccepts)
+        {
+            this.Status = "Waiting for the leader to queue";
+            if (game.Queue is ClientQueue.None or ClientQueue.InContent)
+                return QueueCommand.None;
+            this.Go(QueuePhase.Submitted, game.Now);
+            return this.Follow(game);
+        }
+
         if (this.attempts == 0 && game.Queue is not (ClientQueue.None or ClientQueue.InContent))
             return this.Fail("You are already in a queue.");
 
@@ -229,6 +241,12 @@ public sealed class QueueMachine(QueueOptions options)
         // Once accepted, the loading screen can take a while.
         if (game.Now - this.goneSince < (this.accepted is null ? GoneFor : GoneAfterAccepting))
             return QueueCommand.None;
+
+        if (options.OnlyAccepts)
+        {
+            this.Go(QueuePhase.Submitting, game.Now);
+            return QueueCommand.None;
+        }
 
         this.Outcome = QueueOutcome.CancelledByPlayer;
         this.Problem = this.Status = "The queue was left, so nothing more is queued.";

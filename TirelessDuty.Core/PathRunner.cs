@@ -77,7 +77,7 @@ public enum RunnerState
 }
 
 /// <summary>Plays a path. Has no idea of the game, so all of it can be tested.</summary>
-public sealed class PathRunner(PathCursor cursor)
+public sealed class PathRunner(PathCursor cursor, IPathPace? pace = null)
 {
     /// <summary>The objects at the entrance that lead back to where a party was defeated.</summary>
     private static readonly uint[] Shortcuts = [2000700, 2000789];
@@ -131,6 +131,7 @@ public sealed class PathRunner(PathCursor cursor)
     private int? stuckAt;
     private bool wentBack;
     private bool rebuilt;
+    private bool started;
 
     public int Index => cursor.Index;
 
@@ -155,6 +156,22 @@ public sealed class PathRunner(PathCursor cursor)
             return RunnerState.Running;
 
         this.Step = cursor.Arrive(world);
+        if (pace is not null && !this.started)
+        {
+            if (pace.Start(cursor.Index) is not { } next)
+            {
+                this.Release(actions);
+                return RunnerState.Running;
+            }
+
+            cursor.Jump(next.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            this.Step = cursor.Arrive(world);
+            // A step that doesn't count for this character is done at once.
+            if (cursor.Index != next)
+                return RunnerState.Running;
+            this.started = true;
+        }
+
         if (this.Step is not { } step)
         {
             this.Release(actions);
@@ -633,7 +650,7 @@ public sealed class PathRunner(PathCursor cursor)
             this.Release(actions);
         this.spent = this.acting = this.calm = this.looted = TimeSpan.Zero;
         this.stoodAt = null;
-        this.walked = this.sawBoss = this.busy = this.acted = false;
+        this.walked = this.sawBoss = this.busy = this.acted = this.started = false;
         this.walkFailures = this.marks = 0;
         this.walkAgain = default;
     }
