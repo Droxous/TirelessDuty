@@ -76,6 +76,14 @@ public sealed class DeepDungeonWalk(bool clears)
         return this.Go(moment, DeepDungeonGoalKind.Passage, x => moment.Map.Has(x, DeepDungeonRoom.Passage)) ?? this.LookAround(moment);
     }
 
+    /// <summary>The passage is open and known, but rooms on the way there couldn't be entered.</summary>
+    public bool IsCutOff(DeepDungeonMoment moment)
+    {
+        bool IsPassage(int room) => moment.Map.Has(room, DeepDungeonRoom.Passage);
+        return moment is { IsPassageOpen: true, SomebodyIsDead: false } && this.blocked.Count > 0 && !IsPassage(moment.Room) &&
+               moment.Map.WayTo(moment.Room, IsPassage, this.blocked).Count == 0 && moment.Map.WayTo(moment.Room, IsPassage, new HashSet<int>()).Count > 0;
+    }
+
     /// <summary>Whether enemies are still needed.</summary>
     public bool Hunts(DeepDungeonMoment moment) => clears || (moment.SomebodyIsDead ? !moment.IsReturnOpen : !moment.IsPassageOpen);
 

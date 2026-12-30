@@ -92,6 +92,9 @@ public sealed class RunPlan(IReadOnlyList<PlanEntry> entries, StopRules rules, D
     public IReadOnlyList<PlanEntry> Entries => entries;
 
     /// <summary>The one whose turn it is, or null at the end.</summary>
+    /// <summary>Without the parts of a longer one, such as the first ten floors of a deep dungeon.</summary>
+    private int whole;
+
     public PlanEntry? Current => this.playing is { } other ? entries[other] : this.current < entries.Count ? entries[this.current] : null;
 
     public int RunsLeft(int index) => this.left[index];
@@ -102,7 +105,7 @@ public sealed class RunPlan(IReadOnlyList<PlanEntry> entries, StopRules rules, D
             return Stop("There is nothing on the list.");
         if (rules.Failures > 0 && this.failuresInARow >= rules.Failures)
             return Stop($"{this.failuresInARow} runs in a row didn't work.");
-        if (rules.Runs > 0 && rules.Repeat && this.Completed >= rules.Runs)
+        if (rules.Runs > 0 && rules.Repeat && this.whole >= rules.Runs)
             return Stop($"All {rules.Runs} runs are done.");
         if (rules.Minutes > 0 && facts.Now - started >= TimeSpan.FromMinutes(rules.Minutes))
             return Stop("The time is up.");
@@ -197,6 +200,8 @@ public sealed class RunPlan(IReadOnlyList<PlanEntry> entries, StopRules rules, D
         if (success)
         {
             this.Completed++;
+            if (isWhole)
+                this.whole++;
             this.failuresInARow = 0;
             // Leveling and the like end with the goal, and not with a number of runs.
             if (isWhole && played < this.left.Length && !entries[played].EndsWithGoal)

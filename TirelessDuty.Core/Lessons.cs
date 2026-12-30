@@ -118,6 +118,9 @@ public sealed record LessonView
     /// <summary>The sign above the master.</summary>
     public uint Icon { get; init; }
 
+    /// <summary>There are places left to go to, so waiting for the master would be too early.</summary>
+    public bool IsUnderway { get; init; }
+
     /// <summary>There is a fight, or an enemy that could be attacked or prepares something.</summary>
     public bool IsBusy { get; init; }
 }
@@ -144,6 +147,9 @@ public sealed class LessonTalk(bool isTactical)
     private bool hasChosen;
     private int refusals;
 
+    /// <summary>How often it talked to the master without anything happening in between.</summary>
+    public int TalksInVain { get; private set; }
+
     /// <summary>How long nothing has happened.</summary>
     public TimeSpan QuietFor(DateTime now) => now - this.quietSince ?? TimeSpan.Zero;
 
@@ -153,11 +159,13 @@ public sealed class LessonTalk(bool isTactical)
         if (view.IsBusy || view.HasQuestion || view.HasMenu || view.HasReward)
         {
             this.quietSince = null;
+            if (view.IsBusy)
+                this.TalksInVain = 0;
             return false;
         }
 
         this.quietSince ??= view.Now;
-        return view.CanTalk && (Signs.Contains(view.Icon) || !this.hasTalked && !isTactical || this.QuietFor(view.Now) >= (isTactical ? TacticalPatience : Patience));
+        return view.CanTalk && (Signs.Contains(view.Icon) || !this.hasTalked && !isTactical || !view.IsUnderway && this.QuietFor(view.Now) >= (isTactical ? TacticalPatience : Patience));
     }
 
     public LessonAnswer Answer(LessonView view)
@@ -170,14 +178,22 @@ public sealed class LessonTalk(bool isTactical)
         if (answer == LessonAnswer.None || view.Now < this.nextAnswer)
             return LessonAnswer.None;
         this.nextAnswer = view.Now + Between;
+        this.quietSince = null;
         this.hasTalked = true;
         this.refusals = answer == LessonAnswer.No ? this.refusals + 1 : 0;
         this.hasChosen = answer == LessonAnswer.First;
         return answer;
     }
 
-    /// <summary>The dialogue began.</summary>
-    public void Talked() => this.hasTalked = true;
+    /// <summary>To be called as long as there is a dialogue.</summary>
+    public void Talked()
+    {
+        this.hasTalked = true;
+        if (this.quietSince is null)
+            return;
+        this.quietSince = null;
+        this.TalksInVain++;
+    }
 }
 
 /// <summary>The places of the final lesson, where nobody shows the way.</summary>
@@ -185,6 +201,8 @@ public sealed class LessonTour(IReadOnlyList<Vector3> places, TimeSpan stay)
 {
     private int index;
     private DateTime? arrived;
+
+    public bool IsAtLast => this.index >= places.Count - 1;
 
     /// <summary>Where to go next when there is nothing to do here.</summary>
     /// <param name="isThere">Whether the character is at the place from before.</param>

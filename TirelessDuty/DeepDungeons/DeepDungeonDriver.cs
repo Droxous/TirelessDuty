@@ -41,6 +41,7 @@ internal sealed class DeepDungeonDriver : IDriver, IDisposable
 
     /// <summary>Objects that work by standing next to them are only used when that takes longer.</summary>
     private static readonly TimeSpan StandsFor = TimeSpan.FromSeconds(5);
+    private const float PushedAway = 3;
     private static readonly TimeSpan AnswersFor = TimeSpan.FromSeconds(10);
 
     private readonly DeepDungeonSettings settings;
@@ -162,6 +163,7 @@ internal sealed class DeepDungeonDriver : IDriver, IDisposable
         {
             this.navigation.Stop();
             this.goal = null;
+            this.standsSince = null;
             this.Progress(now);
             this.floor.HasFought = true;
             this.floor.Rest.Update(now, Health(), true, true);
@@ -171,7 +173,8 @@ internal sealed class DeepDungeonDriver : IDriver, IDisposable
             return;
         }
 
-        if (!Player.IsReady)
+        // The character isn't free while the game asks.
+        if (this.AnswersExit(now) || !Player.IsReady)
             return;
         if (this.UsePomander(now, state) || now < this.nextItem)
         {
@@ -261,7 +264,11 @@ internal sealed class DeepDungeonDriver : IDriver, IDisposable
 
         if (this.Hunts(now, layout, moment))
             return;
-        if (this.floor.Walk.Choose(moment) is { } next)
+        var goal = this.floor.Walk.Choose(moment);
+        // Rooms that weren't seen yet may lead around it.
+        if (goal?.Kind != DeepDungeonGoalKind.Explore && this.floor.Walk.IsCutOff(moment))
+            this.OpenWay(state);
+        else if (goal is { } next)
             this.GoOn(now, state, layout, next);
         else
             this.TryAgain(now, "There is nowhere to go");
@@ -382,6 +389,22 @@ internal sealed class DeepDungeonDriver : IDriver, IDisposable
         this.floor.Walk.Block(room);
     }
 
+    /// <summary>The passage is known, but there was no way to it. That is tried once more with a new map.</summary>
+    private void OpenWay(DeepDungeonState state)
+    {
+        this.navigation.Stop();
+        if (this.floor.WasRebuilt)
+        {
+            this.Problem = $"There is no way to the passage on floor {state.Floor}.";
+            return;
+        }
+
+        this.floor.Walk.Unblock();
+        this.walkFailures = 0;
+        this.floor.WasRebuilt = true;
+        this.navigation.RebuildMap();
+    }
+
     private void TryAgain(DateTime now, string status)
     {
         this.navigation.Stop();
@@ -396,19 +419,25 @@ internal sealed class DeepDungeonDriver : IDriver, IDisposable
         this.navigation.RebuildMap();
     }
 
+    /// <summary>Only the question that belongs to the way out. Returns true while there is one.</summary>
+    private bool AnswersExit(DateTime now)
+    {
+        if (!GameUi.IsOpen(GameUi.YesNo))
+            return false;
+        if (now - this.usedAt < AnswersFor)
+            GameUi.Answer(true);
+        return true;
+    }
+
     /// <summary>These work by themselves for whoever stands there. Some have to be used.</summary>
     private void StandAt(DateTime now, IGameObject thing)
     {
-        if (GameUi.IsOpen(GameUi.YesNo))
-        {
-            // Only the question that belongs to it.
-            if (now - this.usedAt < AnswersFor)
-                GameUi.Answer(true);
-            return;
-        }
-
         this.goal = thing.Position;
-        if (Flat(thing.Position, Player.Position) > 1.5f && this.standsSince is null)
+        var distance = Flat(thing.Position, Player.Position);
+        // Something pushed the character away, or it stepped out of an attack.
+        if (distance > PushedAway)
+            this.standsSince = null;
+        if (distance > 1.5f && this.standsSince is null)
         {
             if (now < this.walkAgain)
                 return;
