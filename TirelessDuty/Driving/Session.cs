@@ -73,6 +73,9 @@ internal sealed class Session : IDisposable
     /// <summary>Farther apart than a party can be behind a closed ring.</summary>
     private const float Entrance = 45;
 
+    /// <summary>Nothing hits from here.</summary>
+    private const float OutOfReach = 25;
+
     private const float SeesCoffers = 50;
     private static readonly TimeSpan LastCofferPatience = TimeSpan.FromSeconds(6);
     private static readonly TimeSpan LastCofferLimit = TimeSpan.FromMinutes(3);
@@ -1108,7 +1111,10 @@ internal sealed class Session : IDisposable
     private void Play()
     {
         if (Player.IsLoading)
+        {
+            this.PathDriver?.Loads();
             return;
+        }
 
         if (!Player.InDuty)
         {
@@ -1167,6 +1173,7 @@ internal sealed class Session : IDisposable
         this.rotation.Update();
         this.bossMod.Update();
         this.bossMod.UpdatePositional();
+        this.bossMod.UpdateRange(Player.InCombat && !this.world.InBossFight ? this.world.Attackers : 0);
         this.Observe();
         this.Watch();
         if (this.Recovers() || this.AvoidsDanger())
@@ -1224,7 +1231,8 @@ internal sealed class Session : IDisposable
         }
 
         var enemies = World.Enemies(60).Where(x => x.StatusFlags.HasFlag(StatusFlags.InCombat)).ToList();
-        if (!this.fight.Observe(DateTime.UtcNow, enemies.Count > 0, enemies.Any(this.world.IsBoss), enemies.Sum(x => (long)x.CurrentHp)) || !Player.IsReady || this.bossMod.IsInDanger)
+        var isFar = enemies.All(x => Vector3.Distance(x.Position, Player.Position) - x.HitboxRadius > OutOfReach);
+        if (!this.fight.Observe(DateTime.UtcNow, enemies.Count > 0, enemies.Any(this.world.IsBoss), enemies.Sum(x => (long)x.CurrentHp), isFar) || !Player.IsReady || this.bossMod.IsInDanger)
         {
             this.EndChase();
             return false;

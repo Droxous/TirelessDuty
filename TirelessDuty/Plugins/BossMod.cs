@@ -48,6 +48,10 @@ internal sealed class BossMod : IDisposable
     private uint[]? avarice;
     private bool isOn;
     private bool isMoving;
+    private bool isClose;
+
+    /// <summary>From this many enemies on it is worth it to hit all of them.</summary>
+    private const int Group = 3;
     private bool mayMove;
 
     private static readonly TimeSpan StartAgain = TimeSpan.FromSeconds(3);
@@ -123,11 +127,29 @@ internal sealed class BossMod : IDisposable
         // The preset starts with it.
         this.isOn = this.isMoving = true;
         this.wasGone = false;
-        var range = role is JobRole.Ranged or JobRole.Healer ? config.FarRange : config.MeleeRange;
-        Ipc.Ask(() => this.set.InvokeFunc(PresetName, Distance, "range", range.ToString("0.#", CultureInfo.InvariantCulture)), false);
+        this.isClose = false;
+        this.Keep(UsualRange(role, config));
         this.usesAvarice = role == JobRole.Melee && config.UseAvarice && Ipc.IsLoaded("Avarice");
         this.positional = "Any";
         this.Stand(role == JobRole.Melee && config.KeepBehind && !this.usesAvarice ? "Rear" : "Any");
+    }
+
+    private static float UsualRange(JobRole role, Configuration config) => role is JobRole.Ranged or JobRole.Healer ? config.FarRange : config.MeleeRange;
+
+    private void Keep(float range) =>
+        Ipc.Ask(() => this.set.InvokeFunc(PresetName, Distance, "range", range.ToString("0.#", CultureInfo.InvariantCulture)), false);
+
+    /// <summary>Steps closer to a group, because the attacks of some jobs start at the character. To be called all the time.</summary>
+    public void UpdateRange(int enemies)
+    {
+        if (!this.isOn || this.wanted is not { } start)
+            return;
+        var close = enemies >= Group ? JobGroups.GroupRange(Game.Player.JobId, Game.Player.Level) : null;
+        if (close is null == !this.isClose)
+            return;
+        this.isClose = close is not null;
+        var usual = UsualRange(start.Role, start.Config);
+        this.Keep(Math.Min(close ?? usual, usual));
     }
 
     /// <summary>Asks Avarice where the next attack wants the character to stand. To be called all the time in a fight.</summary>
