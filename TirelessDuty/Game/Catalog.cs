@@ -123,9 +123,12 @@ internal sealed class Catalog
 
     public DutyInfo? DutyIn(uint territory) => this.Duties.FirstOrDefault(x => x.TerritoryId == territory);
 
+    /// <param name="instance">A row of the InstanceContent sheet.</param>
+    public DutyInfo? DutyOf(uint instance) => this.Duties.FirstOrDefault(x => this.instances.GetValueOrDefault(x.Id) == instance && instance != 0);
+
     public RouletteInfo? Roulette(uint id) => id <= byte.MaxValue ? this.roulettes.GetValueOrDefault((byte)id) : null;
 
-    public string Name(PlanEntry entry) => entry.IsLeveling
+    public string Name(PlanEntry entry) => entry.IsWeekly ? "This week's tomestones" : entry.IsLeveling
         ? $"{(entry.Mode == EntryMode.Trust ? "Trust leveling" : "Leveling")}{(entry.AllJobs ? " of all jobs" : "")}{(entry.UntilLevel > 0 ? $" to {entry.UntilLevel}" : "")}"
         : (entry.IsRoulette ? this.Roulette(entry.Id)?.Name : this.Duty(entry.Id)?.Name) ?? "Unknown duty";
 
@@ -196,8 +199,8 @@ internal sealed class Catalog
     {
         if (!Player.IsLoggedIn)
             return "You aren't logged in.";
-        if (entry.IsLeveling && Player.PartySize > 1)
-            return "Leveling with NPCs is only for one player. Leave the party first.";
+        if (entry.IsOpen && Player.PartySize > 1)
+            return "A duty with NPCs is only for one player. Leave the party first.";
         // The gearset decides about the job and the level, so the rest is looked at once it is worn.
         if (entry.Gearset > 0 && !Gearsets.IsWorn(entry.Gearset))
             return Gearsets.Exists(entry.Gearset) ? null : $"There is no gearset {entry.Gearset}.";
@@ -205,6 +208,13 @@ internal sealed class Catalog
         {
             return Player.Role == JobRole.None ? "Change to a combat job first." :
                 Player.Level < Leveling.FirstLevel ? "Your level is too low for this kind of leveling." : null;
+        }
+
+        if (entry.IsWeekly)
+        {
+            return Player.Role == JobRole.None ? "Change to a combat job first." :
+                Player.WeeklyTomestones.Most <= 0 ? "There are no limited tomestones for you yet." :
+                Player.Level < Player.MostLevel ? "The limited tomestones need a job at the highest level." : null;
         }
 
         if (entry.IsRoulette && JobGroups.IsLimited(Player.JobId))

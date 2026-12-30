@@ -1,0 +1,147 @@
+using FFXIVClientStructs.FFXIV.Client.Game;
+using FFXIVClientStructs.FFXIV.Client.Game.Event;
+using FFXIVClientStructs.FFXIV.Client.Game.UI;
+using Lumina.Excel.Sheets;
+using TirelessDuty.Core;
+
+namespace TirelessDuty.Game;
+
+/// <summary>Who sells gear for gil, and the window for it. Framework thread only.</summary>
+internal static unsafe class GearVendors
+{
+    public const string Window = "Shop";
+
+    /// <summary>A shield, and the jobs that carry one.</summary>
+    private static readonly uint[] WithShield = [1, 19];
+
+    /// <summary>The kind of thing that an NPC is in the Level sheet.</summary>
+    private const byte Npc = 8;
+
+    /// <summary>Each shop and the NPCs that have it, with the entry of their menu.</summary>
+    private static Dictionary<uint, List<(uint Npc, int Entry)>>? vendors;
+
+    public static int Gil => (int)InventoryManager.Instance()->GetGil();
+
+    public static bool HasShield => WithShield.Contains(Player.JobId);
+
+    /// <summary>The item level of everything that is worn.</summary>
+    public static Dictionary<GearPlace, int> Worn() =>
+        Bags.Read([InventoryType.EquippedItems]).Where(x => Enum.IsDefined((GearPlace)x.Slot)).ToDictionary(x => (GearPlace)x.Slot, x => (int)x.Data.LevelItem.RowId);
+
+    /// <summary>What the job of the moment can wear at once, from NPCs that can be reached.</summary>
+    public static List<GearOffer> Offers()
+    {
+        var offers = new List<GearOffer>();
+        var stat = Svc.Data.GetExcelSheet<ClassJob>().GetRowOrDefault(Player.JobId)?.PrimaryStat ?? 0;
+        var shops = Svc.Data.GetExcelSheet<GilShop>();
+        var worn = Bags.Read([InventoryType.EquippedItems]).Select(x => x.Id).ToHashSet();
+        foreach (var (shop, npcs) in vendors ??= FindVendors())
+        {
+            if (shops.GetRowOrDefault(shop) is not { FestivalId: 0 } row || !IsDone(row.Quest.RowId) || !Svc.Data.GetSubrowExcelSheet<GilShopItem>().HasRow(shop))
+                continue;
+            foreach (var sold in Svc.Data.GetSubrowExcelSheet<GilShopItem>().GetRow(shop))
+            {
+                if (sold.Item.ValueNullable is not { PriceMid: > 0 } item || sold.AchievementRequired.RowId != 0 || sold.StateRequired != 0 || sold.QuestRequired.Any(x => !IsDone(x.RowId)))
+                    continue;
+                // Without the stat of the job it would only look better.
+                if (item.LevelEquip > Player.Level || !item.BaseParam.Any(x => x.RowId == stat) || item.IsUnique && worn.Contains(item.RowId) ||
+                    !Bags.CanWear(item, Player.JobId) || Bags.PlaceOf(item) is not { } place)
+                    continue;
+                offers.AddRange(npcs.Select(x => new GearOffer(x.Npc, shop, item.RowId, place, (int)item.LevelItem.RowId, (int)item.PriceMid) { IsUnique = item.IsUnique }));
+            }
+        }
+
+        return offers;
+    }
+
+    /// <summary>Picks the shop in the menu of its NPC.</summary>
+    public static bool PickShop(uint npc, uint shop)
+    {
+        var name = Svc.Data.GetExcelSheet<GilShop>().GetRow(shop).Name.ExtractText();
+        if (name.Length > 0 && GameUi.Pick(name))
+            return true;
+        return (vendors ??= FindVendors()).TryGetValue(shop, out var npcs) && npcs.FirstOrDefault(x => x.Npc == npc) is { Npc: > 0 } found && GameUi.Pick(found.Entry);
+    }
+
+    public static bool IsOpen(uint shop) => GameUi.IsOpen(Window) && Handler(shop) is not null;
+
+    public static bool IsBusy(uint shop)
+    {
+        var handler = Handler(shop);
+        return handler != null && handler->WaitingForTransactionToFinish;
+    }
+
+    /// <summary>Returns false when the shop doesn't have it, or asks for more than expected.</summary>
+    public static bool Buy(uint shop, GearOffer offer)
+    {
+        var handler = Handler(shop);
+        if (handler == null || ShopEventHandler.Addresses.ExecuteBuy.Value == 0)
+            return false;
+        for (var i = 0; i < handler->ItemsCount; i++)
+        {
+            if (handler->Items[i].ItemId != offer.Item || handler->Items[i].PriceBuy > offer.Price || handler->Items[i].PriceBuy > Gil)
+                continue;
+            handler->BuyItemIndex = i;
+            handler->ExecuteBuy(1);
+            return true;
+        }
+
+        return false;
+    }
+
+    private static ShopEventHandler* Handler(uint shop)
+    {
+        var proxy = ShopEventHandler.AgentProxy.Instance();
+        var handler = proxy == null ? null : proxy->Handler;
+        return handler != null && handler->Info.EventId.Id == shop ? handler : null;
+    }
+
+    private static bool IsDone(uint quest) => quest == 0 || QuestManager.IsQuestComplete(quest);
+
+    private static Dictionary<uint, List<(uint Npc, int Entry)>> FindVendors()
+    {
+        var places = new Dictionary<uint, uint>();
+        foreach (var level in Svc.Data.GetExcelSheet<Level>().Where(x => x.Type == Npc))
+            places.TryAdd(level.Object.RowId, level.Territory.RowId);
+        var towns = Svc.Data.GetExcelSheet<Aetheryte>().Where(x => x.IsAetheryte && UIState.Instance()->IsAetheryteUnlocked(x.RowId)).Select(x => x.Territory.RowId).ToHashSet();
+
+        var shops = Svc.Data.GetExcelSheet<GilShop>();
+        var topics = Svc.Data.GetExcelSheet<TopicSelect>();
+        var found = new Dictionary<uint, List<(uint, int)>>();
+        foreach (var npc in Svc.Data.GetExcelSheet<ENpcBase>())
+        {
+            if (!places.TryGetValue(npc.RowId, out var territory) || !towns.Contains(territory))
+                continue;
+            var entry = 0;
+            foreach (var data in npc.ENpcData.Where(x => x.RowId != 0))
+            {
+                if (shops.HasRow(data.RowId))
+                {
+                    Add(data.RowId, npc.RowId, entry);
+                }
+                else if (topics.GetRowOrDefault(data.RowId) is { } topic)
+                {
+                    // Its own menu comes up next, so the place in there counts.
+                    var at = 0;
+                    foreach (var shop in topic.Shop.Where(x => x.RowId != 0))
+                    {
+                        if (shops.HasRow(shop.RowId))
+                            Add(shop.RowId, npc.RowId, at);
+                        at++;
+                    }
+                }
+
+                entry++;
+            }
+        }
+
+        return found;
+
+        void Add(uint shop, uint npc, int entry)
+        {
+            if (!found.TryGetValue(shop, out var npcs))
+                found[shop] = npcs = [];
+            npcs.Add((npc, entry));
+        }
+    }
+}

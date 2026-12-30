@@ -30,6 +30,9 @@ public sealed record RunRecord
     /// <summary>What the job gained.</summary>
     public long Experience { get; init; }
 
+    /// <summary>The limited tomestones it gave. Null when that says nothing, because there were none left for this week.</summary>
+    public int? Tomestones { get; init; }
+
     public bool Success { get; init; }
 
     public string Character { get; init; } = "";
@@ -81,11 +84,11 @@ public static class RunTable
 {
     public static string Write(IEnumerable<RunRecord> runs)
     {
-        var text = new System.Text.StringBuilder("At,Duty,Mode,Job,Level,ItemLevel,Seconds,Waited,Deaths,Experience,Finished,Character\n");
+        var text = new System.Text.StringBuilder("At,Duty,Mode,Job,Level,ItemLevel,Seconds,Waited,Deaths,Experience,Tomestones,Finished,Character\n");
         foreach (var run in runs)
         {
             text.AppendJoin(',', run.At.ToString("yyyy-MM-dd HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture), Quote(run.Name), run.Mode, run.Job, run.Level,
-                run.ItemLevel, run.Seconds, run.Waited, run.Deaths, run.Experience, run.Success ? "yes" : "no", Quote(run.Character)).Append('\n');
+                run.ItemLevel, run.Seconds, run.Waited, run.Deaths, run.Experience, run.Tomestones, run.Success ? "yes" : "no", Quote(run.Character)).Append('\n');
         }
 
         return text.ToString();

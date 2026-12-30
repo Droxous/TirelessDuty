@@ -111,6 +111,23 @@ public sealed record PlanEntry
     /// <summary>For a roulette: changes to a gearset with the role that gets the bonus.</summary>
     public bool AsNeeded { get; init; }
 
+    /// <summary>This week's tomestones: always the duty that gives them the fastest, until there are no more this week.</summary>
+    public bool IsWeekly { get; init; }
+
+    /// <summary>Goes on until the player has this item, or has learned what it gives.</summary>
+    public uint UntilItem { get; init; }
+
+    public int UntilCount { get; init; } = 1;
+
+    /// <summary>Goes on until everything that drops there is collected.</summary>
+    public bool UntilCollected { get; init; }
+
+    /// <summary>What it is depends on the level, the gear and what is known by then.</summary>
+    public bool IsOpen => this.IsLeveling || this.IsWeekly;
+
+    /// <summary>Ends once something is reached, and not with a number of runs.</summary>
+    public bool EndsWithGoal => this.EndsWithLevel || this.IsWeekly || this.UntilItem > 0 || this.UntilCollected;
+
     /// <summary>Ends with a level, and not with a number of runs.</summary>
     public bool EndsWithLevel => this.IsLeveling && (this.AllJobs || this.UntilLevel > 0);
 
@@ -127,6 +144,8 @@ public sealed record PlanEntry
 
     public static PlanEntry Roulette(byte id, bool onlyForBonus = true) =>
         new() { IsRoulette = true, Id = id, Mode = EntryMode.Matched, OnlyForBonus = onlyForBonus };
+
+    public static PlanEntry Weekly() => new() { IsWeekly = true, Mode = EntryMode.Support };
 
     /// <param name="mode">Duty Support or Trust.</param>
     public static PlanEntry Leveling(EntryMode mode, int untilLevel) => new() { IsLeveling = true, Mode = mode, UntilLevel = untilLevel };

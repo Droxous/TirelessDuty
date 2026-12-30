@@ -62,6 +62,9 @@ public sealed record PlanFacts(DateTime Now, int Level, int FreeSlots, Func<byte
 
     public Func<uint, int> CountItem { get; init; } = _ => 0;
 
+    /// <summary>Whether what an item gives is already learned: a mount, a minion, a card and so on.</summary>
+    public Func<uint, bool> HasLearned { get; init; } = _ => false;
+
     public Func<uint, bool> KnowsSpell { get; init; } = _ => false;
 
     /// <summary>Whether everything that drops in a duty is collected.</summary>
@@ -154,8 +157,8 @@ public sealed class RunPlan(IReadOnlyList<PlanEntry> entries, StopRules rules, D
         {
             this.Completed++;
             this.failuresInARow = 0;
-            // Leveling ends with the level, and not with a number of runs.
-            if (this.current < this.left.Length && !entries[this.current].EndsWithLevel)
+            // Leveling and the like end with the goal, and not with a number of runs.
+            if (this.current < this.left.Length && !entries[this.current].EndsWithGoal)
                 this.left[this.current]--;
         }
         else
@@ -167,7 +170,10 @@ public sealed class RunPlan(IReadOnlyList<PlanEntry> entries, StopRules rules, D
 
     private bool IsDone(PlanEntry entry, PlanFacts facts) =>
         entry is { IsRoulette: true, OnlyForBonus: true } && !facts.HasBonus((byte)entry.Id) ||
-        rules.OnlyMissing && entry is { IsRoulette: false, IsLeveling: false } && facts.IsCollected(entry.Id) ||
+        entry.IsWeekly && facts.HasWeeklyTomestones ||
+        entry.UntilItem > 0 && (facts.CountItem(entry.UntilItem) >= entry.UntilCount || facts.HasLearned(entry.UntilItem)) ||
+        entry.UntilCollected && facts.IsCollected(entry.Id) ||
+        rules.OnlyMissing && entry is { IsRoulette: false, IsOpen: false } && facts.IsCollected(entry.Id) ||
         entry is { IsLeveling: true, AllJobs: false, UntilLevel: > 0 } &&
         (entry.Gearset == 0 ? facts.Level : facts.LevelOf(entry.Gearset)) >= Math.Min(entry.UntilLevel, facts.MostLevel) ||
         entry is { IsLeveling: true, AllJobs: true } && !facts.HasJobToLevel(entry);

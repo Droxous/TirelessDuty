@@ -10,6 +10,8 @@ internal enum Page
 {
     Run,
     Duties,
+    Goals,
+    Week,
     Party,
     Chores,
     Paths,
@@ -28,6 +30,8 @@ internal sealed class MainWindow : Window
     private readonly DutiesPage duties;
     private readonly PartyPage party;
     private readonly ChoresPage chores;
+    private readonly GoalsPage goals;
+    private readonly WeekPage week;
     private readonly PathsPage paths;
     private readonly HistoryPage history;
     private readonly CheckPage check;
@@ -45,6 +49,8 @@ internal sealed class MainWindow : Window
         this.duties = new DutiesPage(app, this.ui);
         this.party = new PartyPage(app, this.ui);
         this.chores = new ChoresPage(app, this.ui);
+        this.goals = new GoalsPage(app, this.ui);
+        this.week = new WeekPage(app, this.ui);
         this.paths = new PathsPage(app, this.ui);
         this.history = new HistoryPage(app, this.ui);
         this.check = new CheckPage(app, this.ui);
@@ -80,7 +86,7 @@ internal sealed class MainWindow : Window
         if (!content)
             return;
 
-        if (this.page is Page.Run or Page.Duties or Page.Party or Page.Chores && !Svc.ClientState.IsLoggedIn)
+        if (this.page is Page.Run or Page.Duties or Page.Goals or Page.Week or Page.Party or Page.Chores && !Svc.ClientState.IsLoggedIn)
         {
             this.ui.Empty(FontAwesomeIcon.Moon, "No character logged in", "This shows up once you are in the game.");
             return;
@@ -93,6 +99,12 @@ internal sealed class MainWindow : Window
                 break;
             case Page.Duties:
                 this.duties.Draw();
+                break;
+            case Page.Goals:
+                this.goals.Draw();
+                break;
+            case Page.Week:
+                this.week.Draw();
                 break;
             case Page.Party:
                 this.party.Draw();
@@ -128,6 +140,8 @@ internal sealed class MainWindow : Window
     {
         this.DrawNavigation(Page.Run, FontAwesomeIcon.Play, "Run");
         this.DrawNavigation(Page.Duties, FontAwesomeIcon.Dungeon, "Duties");
+        this.DrawNavigation(Page.Goals, FontAwesomeIcon.Bullseye, "Goals");
+        this.DrawNavigation(Page.Week, FontAwesomeIcon.CalendarAlt, "This week");
         this.DrawNavigation(Page.Party, FontAwesomeIcon.Users, "Party Finder");
         this.DrawNavigation(Page.Chores, FontAwesomeIcon.Broom, "Chores");
         this.DrawNavigation(Page.Paths, FontAwesomeIcon.Route, "Paths");

@@ -33,7 +33,7 @@ internal sealed class Errands(Navigation navigation, Character character)
     [
         GameUi.YesNo, "SelectString", "SelectIconString", "SalvageDialog", "SalvageResult", "SalvageAutoDialog", "SalvageItemSelector",
         "MaterializeDialog", "Materialize", "Repair", "GrandCompanySupplyReward", "GrandCompanySupplyList", "GcArmyMemberList", "GcArmyCapture",
-        "GcArmyExpeditionResult", "TripleTriadCoinExchange", "ShopCardDialog", "Dawn", "DawnStory", "VVDFinder",
+        "GcArmyExpeditionResult", "TripleTriadCoinExchange", "ShopCardDialog", "Shop", "Dawn", "DawnStory", "VVDFinder",
         "RetainerList", "RetainerTaskAsk", "Cabinet", "CabinetWithdraw", "MiragePrismPrismBoxCrystallize", "MiragePrismMiragePlate", "MiragePrismPrismBox",
     ];
 

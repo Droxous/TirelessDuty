@@ -2,7 +2,7 @@ namespace TirelessDuty.Core;
 
 /// <summary>How long a list will take, from how long the same duties took before.</summary>
 /// <param name="Unknown">Runs that nothing is known about.</param>
-/// <param name="IsOpen">Whether something on the list ends with a level, which can't be told ahead.</param>
+/// <param name="IsOpen">Whether something on the list ends with a goal, which can't be told ahead.</param>
 public sealed record Forecast(TimeSpan Time, int Unknown, bool IsOpen)
 {
     /// <summary>Only the latest ones count, since the gear gets better.</summary>
@@ -17,7 +17,7 @@ public sealed record Forecast(TimeSpan Time, int Unknown, bool IsOpen)
         var isOpen = false;
         foreach (var (entry, runs) in left.Where(x => x.Runs > 0))
         {
-            if (entry.EndsWithLevel)
+            if (entry.EndsWithGoal)
                 isOpen = true;
             else if (Usual(entry, history) is { } usual)
                 time += usual * runs;
@@ -31,7 +31,7 @@ public sealed record Forecast(TimeSpan Time, int Unknown, bool IsOpen)
     /// <summary>With the wait before it.</summary>
     private static TimeSpan? Usual(PlanEntry entry, IReadOnlyList<RunRecord> history)
     {
-        if (entry.IsLeveling)
+        if (entry.IsOpen)
             return null;
         var same = history.Reverse().Where(x => x.Success && x.Mode == entry.Mode && (entry.IsRoulette ? x.Roulette == entry.Id : x.Roulette == 0 && x.Duty == entry.Id)).Take(Latest).ToList();
         return same.Count == 0 ? null : TimeSpan.FromSeconds(same.Average(x => x.Seconds + x.Waited));
