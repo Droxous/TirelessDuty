@@ -1,0 +1,159 @@
+namespace TirelessDuty.Core;
+
+public enum DutyKind
+{
+    Dungeon,
+    Trial,
+    Raid,
+    AllianceRaid,
+    Guildhest,
+    Other,
+}
+
+public sealed record DutyInfo(uint Id, uint TerritoryId, string Name, DutyKind Kind)
+{
+    public int RequiredLevel { get; init; }
+
+    public int RequiredItemLevel { get; init; }
+
+    public int PartySize { get; init; } = 4;
+
+    public int Parties { get; init; } = 1;
+
+    public int Tanks { get; init; } = 1;
+
+    public int Healers { get; init; } = 1;
+
+    public bool HasSupport { get; init; }
+
+    /// <summary>Extreme, savage and the like. These aren't for strangers who don't expect a plugin.</summary>
+    public bool IsHighEnd { get; init; }
+
+    public bool AllowsUnrestricted { get; init; }
+
+    public int Order { get; init; }
+}
+
+public sealed record RouletteInfo(byte Id, string Name)
+{
+    public int RequiredLevel { get; init; }
+
+    public int RequiredItemLevel { get; init; }
+
+    public int PartySize { get; init; } = 4;
+
+    public int Tanks { get; init; } = 1;
+
+    public int Healers { get; init; } = 1;
+
+    public int Order { get; init; }
+}
+
+public enum EntryMode
+{
+    /// <summary>With the game's own NPCs.</summary>
+    Support,
+
+    /// <summary>With other players through the Duty Finder.</summary>
+    Matched,
+
+    /// <summary>Unrestricted party: at full level, alone or with the own party.</summary>
+    Unrestricted,
+}
+
+/// <summary>One thing to queue for.</summary>
+public sealed record PlanEntry
+{
+    public bool IsRoulette { get; init; }
+
+    /// <summary>The duty, or the roulette.</summary>
+    public uint Id { get; init; }
+
+    public EntryMode Mode { get; init; }
+
+    public int Runs { get; init; } = 1;
+
+    /// <summary>Left out once today's bonus is earned.</summary>
+    public bool OnlyForBonus { get; init; }
+
+    public static PlanEntry Duty(uint id, EntryMode mode, int runs = 1) => new() { Id = id, Mode = mode, Runs = runs };
+
+    public static PlanEntry Roulette(byte id, bool onlyForBonus = true) =>
+        new() { IsRoulette = true, Id = id, Mode = EntryMode.Matched, OnlyForBonus = onlyForBonus };
+}
+
+public sealed record PlayerFacts
+{
+    public int Level { get; init; }
+
+    public int ItemLevel { get; init; }
+
+    public JobRole Role { get; init; }
+
+    /// <summary>Everyone, with the player. 1 without a party.</summary>
+    public IReadOnlyList<JobRole> Party { get; init; } = [];
+
+    public bool LeadsParty { get; init; } = true;
+
+    /// <summary>Whether the game lets the player into the duty.</summary>
+    public bool IsUnlocked { get; init; } = true;
+
+    public int PartySize => Math.Max(this.Party.Count, 1);
+}
+
+/// <summary>Finds out why the game would refuse a queue, before asking it.</summary>
+public static class QueueRules
+{
+    public static string? FindProblem(DutyInfo duty, EntryMode mode, PlayerFacts player)
+    {
+        if (FindCommon(player, duty.RequiredLevel, duty.Name) is { } common)
+            return common;
+
+        switch (mode)
+        {
+            case EntryMode.Support when !duty.HasSupport:
+                return $"{duty.Name} has no Duty Support.";
+            case EntryMode.Support when player.PartySize > 1:
+                return "Duty Support is only for one player. Leave the party first.";
+            case EntryMode.Unrestricted when !duty.AllowsUnrestricted:
+                return $"{duty.Name} can't be entered with an unrestricted party.";
+            case EntryMode.Unrestricted:
+                return player.PartySize > duty.PartySize * duty.Parties ? $"The party is too big for {duty.Name}." : null;
+        }
+
+        if (duty.RequiredItemLevel > player.ItemLevel)
+            return $"{duty.Name} needs item level {duty.RequiredItemLevel}. Yours is {player.ItemLevel}.";
+        if (mode == EntryMode.Support)
+            return null;
+        if (duty.IsHighEnd && player.PartySize < duty.PartySize * duty.Parties)
+            return $"{duty.Name} is high-end. It needs a full party of your own.";
+        return FindPartyProblem(player, duty.PartySize, duty.Tanks, duty.Healers, duty.Name);
+    }
+
+    public static string? FindProblem(RouletteInfo roulette, PlayerFacts player)
+    {
+        if (FindCommon(player, roulette.RequiredLevel, roulette.Name) is { } common)
+            return common;
+        if (roulette.RequiredItemLevel > player.ItemLevel)
+            return $"{roulette.Name} needs item level {roulette.RequiredItemLevel}. Yours is {player.ItemLevel}.";
+        return FindPartyProblem(player, roulette.PartySize, roulette.Tanks, roulette.Healers, roulette.Name);
+    }
+
+    private static string? FindCommon(PlayerFacts player, int level, string name) =>
+        player.Role == JobRole.None ? "Change to a combat job first." :
+        !player.LeadsParty ? "Only the party leader can queue." :
+        player.Level < level ? $"{name} needs level {level}. You are level {player.Level}." :
+        !player.IsUnlocked ? $"{name} isn't unlocked yet." : null;
+
+    private static string? FindPartyProblem(PlayerFacts player, int size, int tanks, int healers, string name)
+    {
+        if (player.PartySize > size)
+            return $"The party is too big for {name}.";
+        if (player.PartySize == 1)
+            return null;
+        var dps = size - tanks - healers;
+        return player.Party.Count(x => x == JobRole.Tank) > tanks ? $"The party has too many tanks for {name}." :
+            player.Party.Count(x => x == JobRole.Healer) > healers ? $"The party has too many healers for {name}." :
+            player.Party.Count(x => x is JobRole.Melee or JobRole.Ranged) > dps ? $"The party has too many damage dealers for {name}." : null;
+    }
+}
