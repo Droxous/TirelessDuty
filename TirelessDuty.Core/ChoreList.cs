@@ -3,7 +3,6 @@ namespace TirelessDuty.Core;
 /// <summary>What the character can do outside of duties. Stored by name, so the order doesn't matter.</summary>
 public enum ChoreKind
 {
-    Eat,
     Coffers,
     Gear,
     Repair,
@@ -21,6 +20,9 @@ public enum ChoreKind
     Commands,
     Wait,
     Home,
+
+    /// <summary>The last one, so that its time isn't spent on the others.</summary>
+    Eat,
 }
 
 [Flags]

@@ -5,18 +5,41 @@ using TirelessDuty.Plugins;
 namespace TirelessDuty.Chores;
 
 /// <summary>Every chore there is.</summary>
-internal sealed class ChoreBook(Configuration config, Errands errands, Navigation navigation)
+internal sealed class ChoreBook
 {
-    private readonly Dictionary<ChoreKind, Chore> chores = new()
+    private readonly Configuration config;
+    private readonly Dictionary<ChoreKind, Chore> chores;
+
+    public ChoreBook(Configuration config, Errands errands, Navigation navigation)
     {
-        [ChoreKind.Repair] = new RepairChore(config, errands),
-        [ChoreKind.Commands] = new CommandChore(config, navigation),
-        [ChoreKind.Wait] = new WaitChore(config),
-        [ChoreKind.Home] = new HomeChore(config, errands),
-    };
+        this.config = config;
+        var retainer = new AutoRetainer();
+        this.chores = new Dictionary<ChoreKind, Chore>
+        {
+            [ChoreKind.Coffers] = new CofferChore(config, errands),
+            [ChoreKind.Gear] = new GearChore(config, new Gearsetter(), new Stylist()),
+            [ChoreKind.Repair] = new RepairChore(config, errands),
+            [ChoreKind.Materia] = new MateriaChore(errands),
+            [ChoreKind.Desynth] = new DesynthChore(config, errands),
+            [ChoreKind.UseCards] = new UseCardsChore(errands),
+            [ChoreKind.SellCards] = new SellCardsChore(config, errands),
+            [ChoreKind.Armoire] = new StoreChore(errands, this.Glamour, true),
+            [ChoreKind.Dresser] = new StoreChore(errands, this.Glamour, false),
+            [ChoreKind.Deliver] = new DeliverChore(config, errands, retainer),
+            [ChoreKind.Shop] = new ShopChore(config, new Knightshopper()),
+            [ChoreKind.Retainers] = new RetainerChore(config, errands, retainer),
+            [ChoreKind.OtherCharacters] = new OtherCharactersChore(config, retainer, new Lifestream()),
+            [ChoreKind.Discard] = new DiscardChore(errands, retainer),
+            [ChoreKind.Commands] = new CommandChore(config, navigation),
+            [ChoreKind.Wait] = new WaitChore(config),
+            [ChoreKind.Home] = new HomeChore(config, errands),
+            [ChoreKind.Eat] = new EatChore(config, errands),
+        };
+    }
 
-    public Chore? this[ChoreKind kind] => this.chores.GetValueOrDefault(kind);
+    public GlamourLog Glamour { get; } = new();
 
-    public Queue<Chore> Due(ChoreTime time, int runs) =>
-        new(ChoreList.Due(config.Chores, time, runs).Select(x => this[x]).OfType<Chore>());
+    public Chore this[ChoreKind kind] => this.chores[kind];
+
+    public Queue<Chore> Due(ChoreTime time, int runs) => new(ChoreList.Due(this.config.Chores, time, runs).Select(x => this[x]));
 }

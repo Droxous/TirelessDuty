@@ -30,6 +30,7 @@ internal sealed class Errands(Navigation navigation, Character character)
         GameUi.YesNo, "SelectString", "SelectIconString", "SalvageDialog", "SalvageResult", "SalvageAutoDialog", "SalvageItemSelector",
         "MaterializeDialog", "Materialize", "Repair", "GrandCompanySupplyReward", "GrandCompanySupplyList", "GcArmyMemberList", "GcArmyCapture",
         "GcArmyExpeditionResult", "TripleTriadCoinExchange", "ShopCardDialog", "Dawn", "DawnStory", "VVDFinder",
+        "RetainerList", "RetainerTaskAsk", "Cabinet", "CabinetWithdraw", "MiragePrismPrismBoxCrystallize", "MiragePrismMiragePlate", "MiragePrismPrismBox",
     ];
 
     public Step Travel(uint territory) => Step.Do(this.Go(() => navigation.TravelTo(territory)));
@@ -63,6 +64,11 @@ internal sealed class Errands(Navigation navigation, Character character)
         _ => null,
     };
 
+    /// <summary>For everything that is done on the spot: off the mount, and free.</summary>
+    public Step GetReady() => Step.Do(StandStill());
+
+    public Step Wear(int gearset) => Step.Do(ChangeGearset(gearset));
+
     /// <summary>Leaves a room that has only one door. Everything else is up to the navigation.</summary>
     public Step LeaveRoom() => Step.Do(this.GoOut());
 
@@ -78,6 +84,31 @@ internal sealed class Errands(Navigation navigation, Character character)
     }
 
     public void Halt() => navigation.Stop();
+
+    private static IEnumerable<Step> StandStill()
+    {
+        for (var i = 0; i < 10 && Player.IsMounted; i++)
+        {
+            Player.Dismount();
+            yield return Step.Until(() => !Player.IsMounted, 1);
+        }
+
+        yield return Step.Until(() => Player.IsReady && !Player.IsLoading, 60, "You are busy with something else.");
+    }
+
+    private static IEnumerable<Step> ChangeGearset(int number)
+    {
+        for (var i = 0; i < 5 && !Gearsets.IsWorn(number); i++)
+        {
+            yield return Step.Until(() => Player.IsReady, 30, "You are busy with something else.");
+            Gearsets.Wear(number);
+            yield return Step.Until(() => Gearsets.IsWorn(number), 4);
+        }
+
+        if (!Gearsets.IsWorn(number))
+            throw new RoutineException($"The game didn't let you change to gearset {number}.");
+        yield return Step.Wait(1);
+    }
 
     private IEnumerable<Step> Go(Action start)
     {
@@ -121,6 +152,10 @@ internal sealed class Errands(Navigation navigation, Character character)
                         GameUi.Pick(0);
                     else
                         answer();
+                }
+                else if (Player.IsMounted)
+                {
+                    Player.Dismount();
                 }
                 else if (Player.IsReady)
                 {

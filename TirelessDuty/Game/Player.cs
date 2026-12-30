@@ -11,6 +11,8 @@ namespace TirelessDuty.Game;
 internal static unsafe class Player
 {
     private const uint RepairAction = 6;
+    private const uint MateriaAction = 14;
+    private const uint DismountAction = 23;
     private const uint FullCondition = 30000;
 
     /// <summary>Conditions in which the character can't act.</summary>
@@ -92,5 +94,13 @@ internal static unsafe class Player
         return (int)(worst * 100 / FullCondition);
     }
 
-    public static void OpenRepair() => ActionManager.Instance()->UseAction(ActionType.GeneralAction, RepairAction);
+    public static bool IsMounted => Svc.Condition[ConditionFlag.Mounted];
+
+    public static void OpenRepair() => UseGeneral(RepairAction);
+
+    public static void OpenMateria() => UseGeneral(MateriaAction);
+
+    public static void Dismount() => UseGeneral(DismountAction);
+
+    private static void UseGeneral(uint action) => ActionManager.Instance()->UseAction(ActionType.GeneralAction, action);
 }
