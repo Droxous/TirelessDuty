@@ -3,6 +3,7 @@ using Dalamud.Utility.Signatures;
 using FFXIVClientStructs.FFXIV.Client.UI;
 using FFXIVClientStructs.FFXIV.Client.UI.Agent;
 using TirelessDuty.Core;
+using TirelessDuty.Crucible;
 using TirelessDuty.Game;
 
 namespace TirelessDuty.Driving;
@@ -28,12 +29,14 @@ internal sealed class Entrances
     private readonly Configuration config;
     private readonly Catalog catalog;
     private readonly Errands errands;
+    private readonly CrucibleEntrance crucible;
 
     public Entrances(Configuration config, Catalog catalog, Errands errands)
     {
         this.config = config;
         this.catalog = catalog;
         this.errands = errands;
+        this.crucible = new CrucibleEntrance(config, errands);
         try
         {
             Svc.Interop.InitializeFromAttributes(this);
@@ -49,7 +52,7 @@ internal sealed class Entrances
     public IReadOnlyList<TrustMember> Scions { get; private set; } = [];
 
     /// <summary>Whether this kind of entry has its way in here.</summary>
-    public static bool Has(EntryMode mode) => mode is EntryMode.Trust or EntryMode.Squadron or EntryMode.Variant or EntryMode.Lesson;
+    public static bool Has(EntryMode mode) => mode is EntryMode.Trust or EntryMode.Squadron or EntryMode.Variant or EntryMode.Lesson or EntryMode.Crucible;
 
     public IEnumerable<Step> Enter(PlanEntry entry, DutyInfo duty) => entry.Mode switch
     {
@@ -57,6 +60,7 @@ internal sealed class Entrances
         EntryMode.Squadron => this.WithSquadron(duty),
         EntryMode.Variant => IntoVariant(duty),
         EntryMode.Lesson => this.IntoLesson(duty),
+        EntryMode.Crucible => this.crucible.Enter(duty),
         _ => throw new ArgumentOutOfRangeException(nameof(entry), entry.Mode, null),
     };
 
