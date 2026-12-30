@@ -44,7 +44,7 @@ internal sealed class PartyPage
     {
         this.ui.Heading("Party Finder", "Watches the game's Party Finder for a duty and tells you about a party that fits. You only join one by clicking on it here.");
         this.DrawDuty();
-        if (ImGui.CollapsingHeader("What you want"))
+        if (ImGui.CollapsingHeader(Language.Of("What you want")))
             this.DrawWish();
         this.DrawWatch();
         this.Refresh();

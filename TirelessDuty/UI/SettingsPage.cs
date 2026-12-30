@@ -294,12 +294,12 @@ internal sealed class SettingsPage(App app, Widgets ui)
         {
             if (role != TeamRole.Alone)
                 ImGui.SameLine();
-            if (ImGui.RadioButton(role switch
+            if (ImGui.RadioButton(Language.Of(role switch
                 {
                     TeamRole.Leader => "Lead",
                     TeamRole.Member => "Come along",
                     _ => "Alone",
-                }, team.Role == role) && team.Role != role)
+                }), team.Role == role) && team.Role != role)
                 this.teamProblem = team.Start(role);
         }
 

@@ -39,7 +39,7 @@ internal sealed class WeekPage(App app, Widgets ui)
             this.Add(PlanEntry.Weekly());
         this.Row("deliveries", "Custom deliveries", Week.DeliveriesEach - this.seen.Deliveries, Week.DeliveriesEach);
         this.Row("challenges", "Challenge log", this.seen.Challenges.Count(x => x.IsDone), this.seen.Challenges.Count);
-        if (ImGui.CollapsingHeader("What is left of the challenge log"))
+        if (ImGui.CollapsingHeader(Language.Of("What is left of the challenge log")))
         {
             foreach (var (name, description, _) in this.seen.Challenges.Where(x => !x.IsDone))
             {

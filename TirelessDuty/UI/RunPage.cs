@@ -178,7 +178,7 @@ internal sealed class RunPage(App app, Widgets ui, Action openDuties, Action ope
             if (entry.Mode == EntryMode.Matched && this.DescribeWait(entry) is { } wait)
                 ui.Tooltip(wait);
             if (entry.UntilItem > 0 || entry.UntilCollected)
-                Widgets.Text(entry.UntilCollected ? "until all is collected" : $"until {(entry.UntilCount > 1 ? $"{entry.UntilCount} " : "")}{this.items.Name(entry.UntilItem)}", Theme.Accent);
+                Widgets.Text(entry.UntilCollected ? "until all is collected" : entry.UntilCount > 1 ? $"until you have {entry.UntilCount} {this.items.Name(entry.UntilItem)}" : $"until you have {this.items.Name(entry.UntilItem)}", Theme.Accent);
 
             ImGui.TableNextColumn();
             if (entry.IsRoulette)

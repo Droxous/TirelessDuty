@@ -100,7 +100,7 @@ internal sealed class GoalsPage
         {
             if (option != Modes[0])
                 ImGui.SameLine();
-            if (ImGui.RadioButton(RunPage.ModeName(option), this.mode == option))
+            if (ImGui.RadioButton(Language.Of(RunPage.ModeName(option)), this.mode == option))
                 this.mode = option;
         }
 

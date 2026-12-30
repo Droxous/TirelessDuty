@@ -619,7 +619,7 @@ internal sealed class Session : IDisposable
         if (this.Team.Role == TeamRole.Leader)
             this.Team.Enter(next);
         this.queuedAt = DateTime.UtcNow;
-        this.Write($"Queueing for {string.Join(" or ", this.Others().Select(x => this.catalog.Name(x)).Prepend(this.catalog.Name(next)))}");
+        this.Write($"Queueing for {string.Join(", ", this.Others().Select(x => this.catalog.Name(x)).Prepend(this.catalog.Name(next)))}");
         this.Go(Stage.Queueing);
     }
 
