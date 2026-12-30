@@ -69,7 +69,7 @@ internal sealed class PathDriver(PathRunner runner, DutyPath path, World world, 
         this.endedAt = state != RunnerState.Done || Player.InCombat ? null : this.endedAt ?? DateTime.UtcNow;
         this.Status = state == RunnerState.Done ? "At the end of the path" :
             resting ?? (!mayWalk ? "Waiting for the party" :
-            $"Step {runner.Progress.Number} of {runner.Progress.Count}: {Describe(runner.Step)}");
+            $"Step {runner.Progress.Number} of {runner.Progress.Count}: {(character.IsOpening ? "Opening a coffer" : Describe(runner.Step))}");
     }
 
     public void Skip() => runner.Skip(character);
@@ -92,13 +92,16 @@ internal sealed class PathDriver(PathRunner runner, DutyPath path, World world, 
 }
 
 /// <summary>Stays with a party that knows the way.</summary>
-internal sealed class FollowDriver(Navigation navigation, BossMod bossMod, Character character, Configuration config) : IDriver
+internal sealed class FollowDriver(Navigation navigation, BossMod bossMod, World world, Character character, Configuration config, bool loots) : IDriver
 {
     private const float Leash = 25;
 
     /// <summary>Heals reach farther, but the tank keeps moving.</summary>
     private const float HealerLeash = 15;
     private const float Vanished = 50;
+    private const float BossLootReach = 40;
+
+    private readonly BossLoot loot = new(TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(5));
 
     private ulong leader;
     private Vector3? lastSeen;
@@ -111,6 +114,7 @@ internal sealed class FollowDriver(Navigation navigation, BossMod bossMod, Chara
 
     public void Update()
     {
+        this.loot.Observe(loots && Player.InCombat && world.InBossFight);
         if (!Player.IsReady)
             return;
 
@@ -140,7 +144,11 @@ internal sealed class FollowDriver(Navigation navigation, BossMod bossMod, Chara
         if (this.lostAt is { } door && this.UseDoor(door, distance))
             return;
 
-        if (config.Loot && !Player.InCombat && distance < Leash && !config.OnlyBossLoot && character.OpenCoffer(10))
+        // While none has shown up it stays with the party, which often stands at the coffer already.
+        var opens = false;
+        if (this.loot.IsDue && !Player.InCombat && distance < Vanished)
+            this.loot.Update(DateTime.UtcNow, true, () => opens = character.OpenCoffer(BossLootReach));
+        if (opens || loots && !Player.InCombat && distance < Leash && !config.OnlyBossLoot && character.OpenCoffer(10, true))
         {
             this.Status = "Opening a coffer";
             return;

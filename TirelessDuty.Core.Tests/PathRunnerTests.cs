@@ -175,6 +175,93 @@ public class PathRunnerTests
         Assert.Equal(0, this.world.Coffers);
     }
 
+    [Fact]
+    public void WaitsForTheCofferOfABoss()
+    {
+        var runner = Run(At(1, StepKind.Boss), Move(2));
+        this.Fight(runner);
+        this.world.Play(runner, 7);
+        Assert.Equal(0, runner.Index);
+        this.world.Coffers = 1;
+        Assert.Equal(RunnerState.Done, this.world.Play(runner, 5));
+        Assert.Equal(0, this.world.Coffers);
+    }
+
+    [Fact]
+    public void OpensTheCofferOfABossThatCameOnTheWay()
+    {
+        // It was pulled before the path was there.
+        this.world.Walks = WalkState.Walking;
+        var runner = Run(Synced with { OnlyBossLoot = true }, Move(1), Move(2));
+        this.Fight(runner);
+        this.world.Walks = null;
+        this.world.Play(runner, 5);
+        Assert.Equal(0, runner.Index);
+        this.world.Coffers = 1;
+        Assert.Equal(RunnerState.Done, this.world.Play(runner, 5));
+        Assert.Equal(0, this.world.Coffers);
+    }
+
+    [Fact]
+    public void OpensTheCofferOfABossThatWasGone()
+    {
+        this.world.Coffers = 1;
+        Assert.Equal(RunnerState.Done, this.world.Play(Run(Synced with { OnlyBossLoot = true }, At(1, StepKind.Boss)), 15));
+        Assert.Equal(0, this.world.Coffers);
+    }
+
+    [Fact]
+    public void LeavesCoffersAloneWithoutLoot()
+    {
+        this.world.Coffers = 1;
+        var runner = Run(new RunStyle(false, false, false) { LootWithin = 20 }, At(1, StepKind.Boss), Move(2));
+        this.Fight(runner);
+        Assert.Equal(RunnerState.Done, this.world.Play(runner, 5));
+        Assert.Equal(1, this.world.Coffers);
+    }
+
+    [Theory]
+    [InlineData(StepKind.Move)]
+    [InlineData(StepKind.Boss)]
+    [InlineData(StepKind.Interact)]
+    public void OpensACofferBesideTheWayToAnything(StepKind kind)
+    {
+        this.world.Walks = WalkState.Walking;
+        this.world.Coffers = 1;
+        this.world.Play(Run(Synced with { LootWithin = 20 }, At(1, kind)), 1);
+        Assert.Equal(0, this.world.Coffers);
+    }
+
+    [Fact]
+    public void LeavesACofferThatIsALongWayOff()
+    {
+        this.world.Coffers = this.world.CoffersFarOff = 1;
+        Assert.Equal(RunnerState.Done, this.world.Play(Run(Synced with { LootWithin = 20 }, Move(1), Move(2)), 5));
+        Assert.Equal(1, this.world.Coffers);
+    }
+
+    [Fact]
+    public void ACofferWaitsForTheEndOfAFight()
+    {
+        // The Stone Vigil without level sync doesn't stop for fights between the bosses.
+        this.world.InCombat = true;
+        this.world.Coffers = 1;
+        var runner = Run(Do(StepKind.StopForCombat, "false"), At(1, StepKind.Treasure), Move(2));
+        this.world.Play(runner, 60);
+        Assert.Equal((1, 1), (runner.Index, this.world.Coffers));
+        this.world.InCombat = false;
+        Assert.Equal(RunnerState.Done, this.world.Play(runner, 5));
+        Assert.Equal(0, this.world.Coffers);
+        Assert.DoesNotContain("coffer in a fight", this.world.Log);
+    }
+
+    private void Fight(PathRunner runner)
+    {
+        this.world.InCombat = this.world.InBossFight = true;
+        this.world.Play(runner, 1);
+        this.world.InCombat = this.world.InBossFight = false;
+    }
+
     [Theory]
     [InlineData(false, 0)]
     [InlineData(true, 1)]
@@ -213,7 +300,7 @@ public class PathRunnerTests
 
         this.world.InCombat = this.world.InBossFight = false;
         this.world.Enemies = 0;
-        Assert.Equal(RunnerState.Done, this.world.Play(runner, 5));
+        Assert.Equal(RunnerState.Done, this.world.Play(runner, 10));
     }
 
     [Fact]

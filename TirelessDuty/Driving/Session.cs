@@ -56,6 +56,9 @@ internal sealed class Session : IDisposable
     /// <summary>Farther apart than a party can be behind a closed ring.</summary>
     private const float Entrance = 45;
 
+    private const float SeesCoffers = 50;
+    private static readonly TimeSpan LastCofferPatience = TimeSpan.FromSeconds(6);
+    private static readonly TimeSpan LastCofferLimit = TimeSpan.FromMinutes(3);
     private static readonly TimeSpan StartLimit = TimeSpan.FromSeconds(90);
     private static readonly TimeSpan LeaveLimit = TimeSpan.FromMinutes(2);
     private static readonly TimeSpan WorthWaiting = TimeSpan.FromSeconds(20);
@@ -106,6 +109,7 @@ internal sealed class Session : IDisposable
     /// <summary>The list for the Crucible that was in use at the start.</summary>
     private string? ownFavorites;
     private DateTime lastCoffer;
+    private BossLoot? leftovers;
     private bool turnsCamera;
 
     /// <summary>Whether the player got a message about the end already.</summary>
@@ -1093,6 +1097,7 @@ internal sealed class Session : IDisposable
             this.Write($"No way yet: {news}");
         }
 
+        this.TellAboutCoffers();
         if (this.driver.Problem is not { } problem)
             return;
 
@@ -1156,6 +1161,7 @@ internal sealed class Session : IDisposable
         this.Duty = duty;
         this.mode = this.entry!.Mode;
         this.world.Route = this.entry.Route;
+        this.character.EnterDuty();
         this.Reached |= Milestones.Entered;
         this.deaths = 0;
         this.wasDead = false;
@@ -1254,7 +1260,7 @@ internal sealed class Session : IDisposable
         this.navigation.Stop();
         this.character.WalkForward(false);
         this.Drive = DriveMode.Follow;
-        this.driver = new FollowDriver(this.navigation, this.bossMod, this.character, this.config);
+        this.driver = new FollowDriver(this.navigation, this.bossMod, this.world, this.character, this.config, this.options.Loot);
     }
 
     private void UseHandsOff(string reason)
@@ -1419,6 +1425,32 @@ internal sealed class Session : IDisposable
         return true;
     }
 
+    private void TellAboutCoffers()
+    {
+        if (this.character.TakeNews() is { } news)
+            this.Write(news);
+    }
+
+    /// <summary>Returns true while there are coffers to open, or one can still show up.</summary>
+    private bool OpensLastCoffers(TimeSpan waited)
+    {
+        if (this.leftovers is not { } search || !this.options.Loot || Player.IsDead || waited > LastCofferLimit)
+            return false;
+        var opens = false;
+        if (search.Update(DateTime.UtcNow, Player.IsReady && !Player.InCombat, () => opens = this.character.OpenCoffer(SeesCoffers)))
+        {
+            this.leftovers = null;
+            return false;
+        }
+
+        if (opens)
+            this.lastCoffer = DateTime.UtcNow;
+        else
+            this.navigation.Stop();
+        this.Status = opens ? "Opening the last coffers" : "Waiting for the last coffers";
+        return true;
+    }
+
     private void Finish()
     {
         if (Player.IsLoading)
@@ -1435,12 +1467,10 @@ internal sealed class Session : IDisposable
         if (this.AvoidsDanger())
             return;
         var waited = DateTime.UtcNow - this.stageSince;
-        if (this.options.Loot && Player.IsReady && waited < TimeSpan.FromSeconds(40) && this.character.OpenLastCoffers())
-        {
-            this.lastCoffer = DateTime.UtcNow;
-            this.Status = "Opening the last coffers";
+        var looks = this.OpensLastCoffers(waited);
+        this.TellAboutCoffers();
+        if (looks)
             return;
-        }
 
         // What was in the coffer shows up a moment later.
         if (this.RollsLoot && waited < RollLimit && (DateTime.UtcNow - this.lastCoffer < LootArrives || LazyLoot.IsOpen()))
@@ -1715,6 +1745,9 @@ internal sealed class Session : IDisposable
         this.Stage = stage;
         this.stageSince = DateTime.UtcNow;
         this.nextLeave = default;
+        // These have their own chests, and nothing shows up at the end.
+        var isOwnKind = this.Duty?.Kind is DutyKind.Crucible or DutyKind.Lesson or DutyKind.DeepDungeon;
+        this.leftovers = stage == Stage.Finishing ? new BossLoot(TimeSpan.Zero, isOwnKind ? TimeSpan.Zero : LastCofferPatience) : null;
     }
 
     private void OnCompleted(IDutyStateEventArgs args)

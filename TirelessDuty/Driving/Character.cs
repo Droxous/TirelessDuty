@@ -18,14 +18,28 @@ internal sealed partial class Character(Navigation navigation, BossMod bossMod, 
     private const uint JumpAction = 2;
     private const float Reach = 3;
     private const float SeesObjects = 60;
-    private const float SeesCoffers = 40;
+    /// <summary>The game only opens a coffer from close by.</summary>
+    private const float AtCoffer = 1;
+    private const float OpensCoffer = 2.5f;
+    private const float SameFloor = 10;
+
+    /// <summary>One that the path leads to, or a boss left behind, needs no look at the way when it is as close as this.</summary>
+    private const float CloseBy = 10;
+
+    /// <summary>The way to any other may be this much longer than the straight line.</summary>
+    private const float Winding = 1.5f;
+    private const float MeasureAgain = 10;
 
     private static readonly TimeSpan Again = TimeSpan.FromSeconds(1.5);
-    private static readonly TimeSpan CofferLimit = TimeSpan.FromSeconds(15);
+    private static readonly TimeSpan MeasurePause = TimeSpan.FromSeconds(2);
+    private static readonly TimeSpan OpenAgain = TimeSpan.FromSeconds(1);
 
-    private readonly HashSet<ulong> opened = [];
+    private readonly CofferTries coffers = new();
+    private readonly Dictionary<ulong, (Task<float?>? Way, Vector3 From, DateTime At)> ways = [];
     private ulong wanted;
-    private DateTime wantedSince;
+    private DateTime soughtAt;
+    private DateTime walkAgain;
+    private string? news;
     private DateTime nextUse;
     private DateTime nextAttack;
 
@@ -47,23 +61,92 @@ internal sealed partial class Character(Navigation navigation, BossMod bossMod, 
 
     public void RebuildMap() => navigation.RebuildMap();
 
-    public bool OpenCoffer(float radius)
+    public bool OpenCoffer(float radius, bool beside = false)
     {
-        var here = Player.Position;
-        var coffer = World.Closest(Svc.Objects.Where(x => x.ObjectKind == ObjectKind.Treasure && x.IsTargetable && !this.opened.Contains(x.GameObjectId) &&
-                                                          Vector3.Distance(x.Position, here) <= radius && !IsOpenCoffer(x)));
-        if (coffer is null)
+        if (Player.InCombat)
             return false;
-        if (coffer.GameObjectId != this.wanted)
-            (this.wanted, this.wantedSince) = (coffer.GameObjectId, DateTime.UtcNow);
-        // One that can't be reached doesn't stop everything.
-        if (this.TryUse(coffer) || DateTime.UtcNow - this.wantedSince > CofferLimit)
-            this.opened.Add(coffer.GameObjectId);
+        var here = Player.Position;
+        // It stays with the one it goes to, even when another one gets closer.
+        var coffer = Svc.Objects.Where(x => x.ObjectKind == ObjectKind.Treasure && x.IsTargetable && !this.coffers.GaveUp(x.GameObjectId) && !this.IsOpen(x) &&
+                                            Vector3.Distance(x.Position, here) <= radius && Math.Abs(x.Position.Y - here.Y) <= SameFloor)
+            .OrderBy(x => x.GameObjectId == this.wanted ? 0 : 1).ThenBy(x => Vector3.Distance(x.Position, here))
+            .FirstOrDefault(x => x.GameObjectId == this.wanted || !beside && Vector3.Distance(x.Position, here) <= CloseBy || this.IsWorthIt(x, here, radius));
+        if (coffer is null)
+        {
+            this.wanted = 0;
+            return false;
+        }
+
+        this.Open(coffer);
         return true;
     }
 
-    /// <summary>All that a finished duty left behind.</summary>
-    public bool OpenLastCoffers() => this.OpenCoffer(SeesCoffers);
+    /// <summary>Whether it is on the way to a coffer right now, whatever the path says.</summary>
+    public bool IsOpening => DateTime.UtcNow - this.soughtAt < TimeSpan.FromSeconds(0.5);
+
+    /// <summary>A problem to tell the player. Only tells it once.</summary>
+    public string? TakeNews()
+    {
+        var text = this.news;
+        this.news = null;
+        return text;
+    }
+
+    /// <summary>Everything about the last duty is over.</summary>
+    public void EnterDuty()
+    {
+        this.coffers.Clear();
+        this.ways.Clear();
+        this.wanted = 0;
+        this.news = null;
+    }
+
+    private unsafe void Open(IGameObject coffer)
+    {
+        var id = coffer.GameObjectId;
+        var now = DateTime.UtcNow;
+        if (id != this.wanted)
+        {
+            this.wanted = id;
+            this.walkAgain = default;
+            Svc.Log.Information("Going to the coffer {Id:X} at {Position}", id, coffer.Position);
+        }
+
+        this.coffers.Seek(id, now);
+        this.soughtAt = now;
+        var state = now < this.walkAgain ? WalkState.Failed : navigation.WalkTo(coffer.Position, AtCoffer);
+        if (state == WalkState.Failed && now >= this.walkAgain)
+            this.walkAgain = now + Again;
+        // It goes on until the game says that the coffer is open. A try from too far away does nothing.
+        if (now >= this.nextUse && Player.IsReady && (state == WalkState.Arrived || Vector3.Distance(coffer.Position, Player.Position) <= OpensCoffer))
+        {
+            this.nextUse = now + OpenAgain;
+            this.coffers.Tried(id);
+            TargetSystem.Instance()->InteractWithObject((GameObject*)coffer.Address, false);
+        }
+
+        if (!this.coffers.GaveUp(id))
+            return;
+        navigation.Stop();
+        this.news = this.coffers.WasTried(id) ? "A coffer didn't open, so it was left behind." : "There was no way to a coffer, so it was left behind.";
+        Svc.Log.Warning("Gave up on the coffer {Id:X} at {Position}, standing at {Here}", id, coffer.Position, Player.Position);
+    }
+
+    /// <summary>The flag comes a moment after the coffer begins to open, and until then it must not be tried again.</summary>
+    private unsafe bool IsOpen(IGameObject coffer) => IsOpenCoffer(coffer) || this.coffers.WasTried(coffer.GameObjectId) &&
+        ((FFXIVClientStructs.FFXIV.Client.Game.Object.Treasure*)coffer.Address)->State != FFXIVClientStructs.FFXIV.Client.Game.Object.Treasure.TreasureState.Unopened;
+
+    /// <summary>One behind a wall can be close and still be a long way off, past enemies that nobody has to fight.</summary>
+    private bool IsWorthIt(IGameObject coffer, Vector3 here, float radius)
+    {
+        // The map can change after a boss, so no way now doesn't mean that there is none in a moment.
+        var now = DateTime.UtcNow;
+        var isKnown = this.ways.TryGetValue(coffer.GameObjectId, out var known);
+        var found = isKnown && known.Way is { IsCompletedSuccessfully: true, Result: not null };
+        if (!isKnown || known.Way is not { IsCompleted: false } && (Vector3.Distance(known.From, here) > MeasureAgain || !found && now - known.At > MeasurePause))
+            this.ways[coffer.GameObjectId] = known = (navigation.Measure(coffer.Position), here, now);
+        return known.Way is { IsCompletedSuccessfully: true, Result: { } length } && length <= radius * Winding;
+    }
 
     public bool Engage(float radius)
     {

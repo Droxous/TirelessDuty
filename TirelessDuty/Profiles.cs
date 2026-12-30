@@ -15,6 +15,8 @@ internal sealed class Profiles
     public static readonly PropertyInfo[] Settings =
         [.. typeof(Configuration).GetProperties().Where(x => x.CanWrite && x.GetCustomAttribute<SharedAttribute>() is null)];
 
+    private static readonly PropertyInfo VersionProperty = typeof(Configuration).GetProperty(nameof(Configuration.Version))!;
+
     private readonly Configuration config;
     private readonly string folder;
 
@@ -127,12 +129,14 @@ internal sealed class Profiles
     }
 
     private static string Write(Configuration config) =>
-        JsonConvert.SerializeObject(Settings.ToDictionary(x => x.Name, x => x.GetValue(config)), Format);
+        JsonConvert.SerializeObject(Settings.Append(VersionProperty).ToDictionary(x => x.Name, x => x.GetValue(config)), Format);
 
     private static Configuration Read(string text)
     {
         var read = JsonConvert.DeserializeObject<Configuration>(text, Format) ?? throw new JsonException("It is empty.");
         ChoreList.Complete(read.Chores);
+        // The first ones didn't say which version they are from.
+        read.Upgrade(text.Contains($"\"{VersionProperty.Name}\"", StringComparison.Ordinal) ? read.Version : 1);
         return read;
     }
 

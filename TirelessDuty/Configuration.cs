@@ -56,8 +56,11 @@ internal sealed class SharedAttribute : Attribute;
 [Serializable]
 public sealed class Configuration : IPluginConfiguration
 {
+    private const int Newest = 2;
+    private const int LootWithinAtFirst = 25;
+
     [Shared]
-    public int Version { get; set; } = 1;
+    public int Version { get; set; } = Newest;
 
     /// <summary>The name of the profile in use.</summary>
     [Shared]
@@ -176,7 +179,7 @@ public sealed class Configuration : IPluginConfiguration
     public bool TurnCamera { get; set; }
 
     /// <summary>How far to go for a coffer that isn't on the path.</summary>
-    public int LootWithin { get; set; }
+    public int LootWithin { get; set; } = LootWithinAtFirst;
 
     public bool WallToWall { get; set; }
 
@@ -339,6 +342,7 @@ public sealed class Configuration : IPluginConfiguration
         {
             var config = Svc.PluginInterface.GetPluginConfig() as Configuration ?? new Configuration();
             ChoreList.Complete(config.Chores);
+            config.Upgrade(config.Version);
             return config;
         }
         catch (Exception e)
@@ -348,6 +352,15 @@ public sealed class Configuration : IPluginConfiguration
             ChoreList.Complete(fresh.Chores);
             return fresh;
         }
+    }
+
+    /// <summary>Brings settings up to date that were saved by an earlier version.</summary>
+    public void Upgrade(int from)
+    {
+        // A coffer beside the path used to be left alone, unless someone found the setting.
+        if (from < 2 && this.LootWithin == 0)
+            this.LootWithin = LootWithinAtFirst;
+        this.Version = Newest;
     }
 
     public void Save() => Svc.PluginInterface.SavePluginConfig(this);
