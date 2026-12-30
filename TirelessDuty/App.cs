@@ -29,6 +29,7 @@ internal sealed class App : IDisposable
         this.attention = new Attention(this.Config, this.Session, this.Messenger);
         this.TimedStart = new TimedStart(this);
         this.CheckUp = new CheckUp(this);
+        this.Parties = new PartyWatch(this);
         this.endpoints = new Endpoints(this);
         Svc.Framework.Update += this.OnUpdate;
         Svc.ClientState.Login += this.OnLogin;
@@ -66,6 +67,8 @@ internal sealed class App : IDisposable
     public CheckUp CheckUp { get; }
 
     public TimedStart TimedStart { get; }
+
+    public PartyWatch Parties { get; }
 
     /// <summary>A path that the player records by hand.</summary>
     public PathRecorder? Recorder { get; private set; }
@@ -163,6 +166,7 @@ internal sealed class App : IDisposable
         Rendering.Hide(false);
         this.endpoints.Dispose();
         this.attention.Dispose();
+        this.Parties.Dispose();
         this.Session.Dispose();
         this.Messenger.Dispose();
         this.Rotation.Dispose();
@@ -177,6 +181,7 @@ internal sealed class App : IDisposable
             this.Session.Update();
             this.TimedStart.Update();
             this.CheckUp.Update();
+            this.Parties.Update();
             Rendering.Hide(this.Config.HideWorld && this.Session is { IsRunning: true, IsPaused: false });
             if (this.Recorder is { } recorder && Player.InDuty && !Player.IsLoading)
                 recorder.Observe(this.Session.Look());
