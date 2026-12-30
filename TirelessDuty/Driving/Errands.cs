@@ -44,6 +44,8 @@ internal sealed class Errands(Navigation navigation, Character character)
 
     public Step TravelToNpc(uint baseId) => Step.Do(this.Go(() => navigation.TravelToNpc(baseId)));
 
+    public Step TravelToNearest(uint[] baseIds) => Step.Do(this.Go(() => navigation.TravelToNearest(baseIds)));
+
     public Step TravelToMender() => Step.Do(this.Go(navigation.TravelToMender));
 
     /// <summary>

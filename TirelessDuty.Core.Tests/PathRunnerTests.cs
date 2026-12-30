@@ -337,6 +337,42 @@ public class PathRunnerTests
     }
 
     [Fact]
+    public void AHitDuringTheCastMeansThatTheDoorIsUsedAgain()
+    {
+        this.world.Objects[7] = new WorldObject(default, true, 0, 0);
+        this.world.OnInteract = x => x.IsReady = false;
+        var runner = Run(At(1, StepKind.Interact, "7"), Move(2));
+        this.world.Play(runner, 1);
+        this.world.InCombat = this.world.IsReady = true;
+        this.world.Play(runner, 5);
+        this.world.InCombat = false;
+        this.world.OnInteract = x =>
+        {
+            x.Objects.Clear();
+            x.IsReady = false;
+        };
+        this.world.Play(runner, 1);
+        this.world.IsReady = true;
+        Assert.Empty(this.world.Objects);
+        Assert.Equal(RunnerState.Done, this.world.Play(runner, 2));
+    }
+
+    [Fact]
+    public void ADoorThatOpenedBeforeTheFightIsDone()
+    {
+        this.world.Objects[7] = new WorldObject(default, true, 0, 0);
+        this.world.OnInteract = x => x.IsReady = false;
+        var runner = Run(At(1, StepKind.Interact, "7"), Move(2));
+        this.world.Play(runner, 1);
+        this.world.Objects.Clear();
+        this.world.InCombat = this.world.IsReady = true;
+        this.world.Play(runner, 5);
+        this.world.InCombat = false;
+        this.world.OnInteract = _ => Assert.Fail("The door is open already");
+        Assert.Equal(RunnerState.Done, this.world.Play(runner, 2));
+    }
+
+    [Fact]
     public void AMissingObjectIsSkipped() =>
         Assert.Equal(RunnerState.Done, this.world.Play(Run(At(1, StepKind.Interact, "7")), 5));
 

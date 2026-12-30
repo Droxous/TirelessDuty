@@ -72,18 +72,29 @@ public sealed record PlanFacts(DateTime Now, int Level, int FreeSlots, Func<byte
 }
 
 /// <summary>What comes next. Without an entry the plan is over, for the reason given.</summary>
-public readonly record struct PlanChoice(PlanEntry? Entry, string Reason);
+public readonly record struct PlanChoice(PlanEntry? Entry, string Reason)
+{
+    /// <summary>The plan isn't over. What is left didn't work just now, and is tried again at this time.</summary>
+    public DateTime? Again { get; init; }
+
+    public bool IsOver => this.Entry is null && this.Again is null;
+}
 
 /// <summary>Goes through a list of duties and roulettes.</summary>
 public sealed class RunPlan(IReadOnlyList<PlanEntry> entries, StopRules rules, DateTime started)
 {
     private readonly int[] left = [.. entries.Select(x => Math.Max(x.Runs, 1))];
     private readonly bool[] skipped = new bool[entries.Count];
+
+    /// <summary>How often the way in failed, and when to try it again.</summary>
+    private readonly (int Times, DateTime Until)[] aside = new (int, DateTime)[entries.Count];
     private int current;
 
     /// <summary>The one that came up first when several were asked for, or null when it is the current one.</summary>
     private int? playing;
     private int failuresInARow;
+    private int failedLast;
+    private string? gaveUp;
 
     public int Completed { get; private set; }
 
@@ -104,7 +115,13 @@ public sealed class RunPlan(IReadOnlyList<PlanEntry> entries, StopRules rules, D
         if (entries.Count == 0)
             return Stop("There is nothing on the list.");
         if (rules.Failures > 0 && this.failuresInARow >= rules.Failures)
-            return Stop($"{this.failuresInARow} runs in a row didn't work.");
+        {
+            // The rest of the list may still work.
+            this.gaveUp = $"{this.failuresInARow} runs in a row didn't work.";
+            this.failuresInARow = 0;
+            this.skipped[this.failedLast] = true;
+        }
+
         if (rules.Runs > 0 && rules.Repeat && this.whole >= rules.Runs)
             return Stop($"All {rules.Runs} runs are done.");
         if (rules.Minutes > 0 && facts.Now - started >= TimeSpan.FromMinutes(rules.Minutes))
@@ -129,7 +146,7 @@ public sealed class RunPlan(IReadOnlyList<PlanEntry> entries, StopRules rules, D
             for (; this.current < entries.Count; this.current++)
             {
                 var entry = entries[this.current];
-                if (this.left[this.current] <= 0 || this.skipped[this.current] || this.IsDone(entry, facts))
+                if (!this.IsLeft(this.current, facts) || this.aside[this.current].Until > facts.Now)
                     continue;
                 // With all jobs each one has a level of its own.
                 return rules.Level > 0 && !entry.AllJobs && facts.Level >= rules.Level
@@ -144,10 +161,26 @@ public sealed class RunPlan(IReadOnlyList<PlanEntry> entries, StopRules rules, D
                 this.left[i] = Math.Max(entries[i].Runs, 1);
         }
 
-        return Stop(this.skipped.Contains(true) ? "Nothing on the list is left that works." :
+        var later = Enumerable.Range(0, entries.Count).Where(x => this.aside[x].Times > 0 && this.IsLeft(x, facts)).ToList();
+        if (later.Count > 0)
+        {
+            var first = later.MinBy(x => this.aside[x].Until);
+            if (this.aside[first].Until > facts.Now)
+                return new PlanChoice(null, "") { Again = this.aside[first].Until };
+            this.current = first;
+            return new PlanChoice(entries[first], "");
+        }
+
+        return Stop(this.gaveUp is { } failed ? failed :
+            this.skipped.Contains(true) ? "Nothing on the list is left that works." :
             this.Completed > 0 ? "Everything on the list is done." :
             entries.All(x => x.IsRoulette) ? "Today's bonuses are already earned." : "Everything on the list is already reached.");
     }
+
+    /// <summary>How often the way in may fail before an entry is left out for good.</summary>
+    private const int MostAside = 2;
+
+    private static readonly TimeSpan AsideFor = TimeSpan.FromMinutes(5);
 
     /// <summary>The most duties that the game takes at once.</summary>
     private const int MostAtOnce = 5;
@@ -192,6 +225,23 @@ public sealed class RunPlan(IReadOnlyList<PlanEntry> entries, StopRules rules, D
             this.skipped[this.current] = true;
     }
 
+    /// <summary>The way into the current entry failed. It is tried again later, up to three times in all.</summary>
+    /// <returns>False when it is left out for good now.</returns>
+    public bool SetAside(DateTime now)
+    {
+        if (this.current >= entries.Count || this.aside[this.current].Times >= MostAside)
+        {
+            this.Skip();
+            return false;
+        }
+
+        this.aside[this.current] = (this.aside[this.current].Times + 1, now + AsideFor);
+        return true;
+    }
+
+    /// <summary>What failed was one duty of several that would do, and the next one is another.</summary>
+    public void Forgive() => this.failuresInARow = 0;
+
     /// <param name="isWhole">False when the same entry goes on with the next duty, as a deep dungeon does.</param>
     public void Finish(bool success, bool isWhole = true)
     {
@@ -203,6 +253,8 @@ public sealed class RunPlan(IReadOnlyList<PlanEntry> entries, StopRules rules, D
             if (isWhole)
                 this.whole++;
             this.failuresInARow = 0;
+            if (played < this.aside.Length)
+                this.aside[played] = default;
             // Leveling and the like end with the goal, and not with a number of runs.
             if (isWhole && played < this.left.Length && !entries[played].EndsWithGoal)
                 this.left[played]--;
@@ -211,8 +263,11 @@ public sealed class RunPlan(IReadOnlyList<PlanEntry> entries, StopRules rules, D
         {
             this.Failed++;
             this.failuresInARow++;
+            this.failedLast = played;
         }
     }
+
+    private bool IsLeft(int index, PlanFacts facts) => this.left[index] > 0 && !this.skipped[index] && !this.IsDone(entries[index], facts);
 
     private bool IsDone(PlanEntry entry, PlanFacts facts) =>
         entry is { IsRoulette: true, OnlyForBonus: true } && !facts.HasBonus((byte)entry.Id) ||

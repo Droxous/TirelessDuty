@@ -26,6 +26,9 @@ public enum ChoreKind
 
     /// <summary>Lets Artisan work on a list.</summary>
     Craft,
+
+    /// <summary>Lets JunkAway sell at a vendor.</summary>
+    SellJunk,
 }
 
 [Flags]
@@ -62,6 +65,9 @@ public sealed class ChoreSetting
 /// <summary>The player's list, which also is the order.</summary>
 public static class ChoreList
 {
+    /// <summary>With more room than this the way to a vendor isn't worth it.</summary>
+    private const int WorthSelling = 25;
+
     private static readonly ChoreKind[] FromTheStart = [ChoreKind.Repair, ChoreKind.Commands];
 
     /// <summary>Adds what a new version brought along, and drops what is there twice.</summary>
@@ -70,7 +76,7 @@ public static class ChoreList
         var known = new HashSet<ChoreKind>();
         list.RemoveAll(x => !Enum.IsDefined(x.Kind) || !known.Add(x.Kind));
         foreach (var kind in Enum.GetValues<ChoreKind>().Where(x => !known.Contains(x)))
-            list.Add(new ChoreSetting { Kind = kind, Times = FromTheStart.Contains(kind) ? ChoreTime.Before | ChoreTime.Between : ChoreTime.Never });
+            list.Add(new ChoreSetting { Kind = kind, Times = FromTheStart.Contains(kind) ? ChoreTime.Before | ChoreTime.Between : ChoreTime.Never, SlotsBelow = kind == ChoreKind.SellJunk ? WorthSelling : 0 });
     }
 
     /// <param name="runs">How many duties are over.</param>

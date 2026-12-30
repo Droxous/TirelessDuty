@@ -62,7 +62,7 @@ internal sealed class TimedStart(App app)
     {
         this.startsAt = null;
         var entries = Entries(app.Config.Plan);
-        var problem = entries.Count == 0 ? "There is nothing on the list that can start by itself." : app.Session.Start(entries, app.Config.Rules);
+        var problem = entries.Count == 0 ? "There is nothing on the list that can start by itself." : app.Session.Start(entries, app.Config.Rules, new SessionOptions { Loot = app.Config.Loot, Leave = app.Config.Leave, IsAlone = true });
         if (problem is null)
             return;
         Chat.Complain(problem);

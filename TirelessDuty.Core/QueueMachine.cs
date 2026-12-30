@@ -107,6 +107,9 @@ public sealed class QueueMachine(QueueOptions options)
     /// <summary>Whether it failed because the game never took the queue at all.</summary>
     public bool WasRefused { get; private set; }
 
+    /// <summary>Whether the way in is to blame, such as a door that couldn't be reached. Later it may work.</summary>
+    public bool MayWorkLater { get; private set; }
+
     public string Status { get; private set; } = "Getting ready to queue";
 
     /// <summary>What the caller has to do now.</summary>
@@ -126,7 +129,10 @@ public sealed class QueueMachine(QueueOptions options)
             return this.Leave(game);
 
         if (game.RegisterProblem is { } refused)
+        {
+            this.MayWorkLater = true;
             return this.Fail(refused);
+        }
 
         // The queue is empty for a moment between accepting and the loading screen.
         if (game.IsLoading)
@@ -244,6 +250,7 @@ public sealed class QueueMachine(QueueOptions options)
             if (game.Now - this.since < SubmitLimit)
                 return QueueCommand.None;
             this.WasRefused = this.attempts >= options.Attempts;
+            this.MayWorkLater = this.WasRefused;
             if (this.WasRefused)
                 return this.Fail("The game didn't accept the queue. Its message in the chat says why.");
             this.submitAt = game.Now + TimeSpan.FromSeconds(5 * this.attempts);
@@ -260,6 +267,16 @@ public sealed class QueueMachine(QueueOptions options)
         if (options.OnlyAccepts)
         {
             this.Go(QueuePhase.Submitting, game.Now);
+            return QueueCommand.None;
+        }
+
+        // Accepted, and still nothing came. The game lost it, or another player didn't accept.
+        if (this.accepted is not null && options.AutoAccept && this.attempts < options.Attempts)
+        {
+            this.accepted = this.goneSince = this.queuedSince = null;
+            this.submitAt = game.Now + TimeSpan.FromSeconds(5);
+            this.Go(QueuePhase.Submitting, game.Now);
+            this.Status = "The duty didn't start. Asking for it again";
             return QueueCommand.None;
         }
 

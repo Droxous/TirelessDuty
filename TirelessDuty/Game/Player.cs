@@ -75,6 +75,16 @@ internal static unsafe class Player
 
     public static uint CurrentDuty => GameMain.Instance()->CurrentContentFinderConditionId;
 
+    /// <summary>Until the game ends the duty. Null when it doesn't say.</summary>
+    public static float? DutySecondsLeft
+    {
+        get
+        {
+            var director = FFXIVClientStructs.FFXIV.Client.Game.Event.EventFramework.Instance()->GetContentDirector();
+            return director == null || director->ContentTimeLeft <= 0 ? null : director->ContentTimeLeft;
+        }
+    }
+
     public static int FreeSlots => (int)InventoryManager.Instance()->GetEmptySlotsInBag();
 
     public static int PartySize => Facts(true).PartySize;

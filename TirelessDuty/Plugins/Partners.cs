@@ -197,7 +197,46 @@ internal sealed class JunkAway
 
     private readonly ICallGateSubscriber<bool> busy = Svc.PluginInterface.GetIpcSubscriber<bool>($"{Name}.IsBusy");
 
+    private readonly ICallGateSubscriber<(int, string)> sell = Svc.PluginInterface.GetIpcSubscriber<(int, string)>($"{Name}.Sell");
+    private readonly ICallGateSubscriber<(int, int, string)> preview = Svc.PluginInterface.GetIpcSubscriber<(int, int, string)>($"{Name}.PreviewSale");
+    private readonly ICallGateSubscriber<(int, int, int, int, string)> status = Svc.PluginInterface.GetIpcSubscriber<(int, int, int, int, string)>($"{Name}.GetStatus");
+    private readonly ICallGateSubscriber<bool> stop = Svc.PluginInterface.GetIpcSubscriber<bool>($"{Name}.Stop");
+
     public bool IsBusy => Ipc.Ask(this.busy.InvokeFunc, false);
+
+    /// <summary>Whether it can tell before the trip what it would sell. That came with 1.5.</summary>
+    public bool CanSell => this.preview.HasFunction && this.sell.HasFunction;
+
+    /// <summary>What a sale would find in the bags now.</summary>
+    public (JunkAnswer Answer, string Message) Preview()
+    {
+        var (answer, _, message) = Ipc.Ask(this.preview.InvokeFunc, ((int)JunkAnswer.NotReady, 0, ""));
+        return ((JunkAnswer)answer, message);
+    }
+
+    /// <summary>Sells at the open shop, by the rules the player has set there.</summary>
+    public (JunkAnswer Answer, string Message) Sell()
+    {
+        var (answer, message) = Ipc.Ask(this.sell.InvokeFunc, ((int)JunkAnswer.NotReady, ""));
+        return ((JunkAnswer)answer, message);
+    }
+
+    public bool IsSelling => Ipc.Ask(this.status.InvokeFunc, default).Item1 == SellingState;
+
+    public void Stop() => Ipc.Ask(this.stop.InvokeFunc, false);
+
+    private const int SellingState = 1;
+}
+
+/// <summary>JunkAway's own numbers.</summary>
+internal enum JunkAnswer
+{
+    Started = 0,
+    NothingToSell = 1,
+    Busy = 2,
+    NotReady = 3,
+    NotPossible = 4,
+    NeedsPlayer = 5,
 }
 
 /// <summary>Changes the character.</summary>
