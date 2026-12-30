@@ -292,6 +292,9 @@ public sealed class Configuration : IPluginConfiguration
 
     public ShopCurrency ShopWith { get; set; } = ShopCurrency.Tomestones;
 
+    /// <summary>The list of Tireless Shopper that is bought.</summary>
+    public Guid ShopList { get; set; }
+
     /// <summary>The city with the summoning bell to use. Zero is the one at home.</summary>
     public uint BellTerritory { get; set; }
 

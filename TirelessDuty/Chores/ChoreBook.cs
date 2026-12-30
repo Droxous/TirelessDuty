@@ -28,11 +28,11 @@ internal sealed class ChoreBook
             [ChoreKind.Armoire] = new StoreChore(errands, this.Glamour, true),
             [ChoreKind.Dresser] = new StoreChore(errands, this.Glamour, false),
             [ChoreKind.Deliver] = new DeliverChore(config, errands, retainer),
-            [ChoreKind.Shop] = new ShopChore(config, new Knightshopper()),
+            [ChoreKind.Shop] = new ShopChore(config, this.Shopper, new Knightshopper()),
             [ChoreKind.Retainers] = new RetainerChore(config, errands, retainer),
             [ChoreKind.OtherCharacters] = new OtherCharactersChore(config, retainer, new Lifestream()),
             [ChoreKind.Discard] = new DiscardChore(errands, retainer),
-            [ChoreKind.Commands] = new CommandChore(config, navigation),
+            [ChoreKind.Commands] = new CommandChore(config, navigation, new JunkAway()),
             [ChoreKind.Wait] = new WaitChore(config),
             [ChoreKind.Home] = new HomeChore(config, errands),
             [ChoreKind.Eat] = new EatChore(config, errands),
@@ -43,6 +43,8 @@ internal sealed class ChoreBook
     public GlamourLog Glamour { get; } = new();
 
     public CraftChore Crafts { get; }
+
+    public TirelessShopper Shopper { get; } = new();
 
     public Chore this[ChoreKind kind] => this.chores[kind];
 
