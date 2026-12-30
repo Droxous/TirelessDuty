@@ -17,6 +17,7 @@ Tireless Duty is part of [Aethervault](https://github.com/Droxous/Aethervault), 
 
 - **Queues** for dungeons, trials, raids, alliance raids, guildhests and roulettes. It checks what came up before it accepts: a duty or party setting you didn't ask for is declined. If you leave the queue yourself, it stops.
 - **Enters everything else too**: Duty Support, Trust, squadron missions, variant dungeons, the Hall of the Novice and the Crucible of the Unbroken.
+- **Watches the Party Finder** for a duty, and tells you when a party fits: by free slot, players, loot rule, item level or words in the comment. You join one with a click, never by itself. Names and comments of others are only shown.
 - **Works through a list**, with a number of runs, a gearset and a route for each entry. *Leveling* always takes the best dungeon for your level, if you like with all your jobs: together or one by one. *Add today's roulettes* puts every roulette on it that still has its bonus. A roulette can change to your best gearset with the role in need.
 - **Tells how long it takes**, from your own runs before, and can start by itself at a time of the day. Duties with real players are left out then.
 - **Stops when you want**: at a level or item level, after a time or a number of runs, with certain items or blue magic spells, when the rested bonus is used up, when this week's tomestones are earned, or when your bags are full. Then it can play a sound, log out, close the game, shut the computer down or start AutoRetainer.
@@ -92,7 +93,7 @@ A path can only send commands for your own actions, a few gestures, and the plug
 | `flag` | walks to the flag on the map |
 | `target` | copies the number of your target, for a path |
 | `overlay`, `board` | the small window (also `overlay lock` and `overlay plain`), the map of the Crucible |
-| `duties`, `chores`, `paths`, `history`, `log`, `settings` | opens that page |
+| `duties`, `party`, `chores`, `paths`, `history`, `log`, `settings` | opens that page |
 
 ## Not there
 

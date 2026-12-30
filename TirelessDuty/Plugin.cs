@@ -35,6 +35,7 @@ public sealed class Plugin : IDalamudPlugin
         ("profile", "Switch to a profile, for example \"profile Default\""),
         ("overlay", "Show or hide the small window. \"overlay lock\" and \"overlay plain\" change it"),
         ("duties", "Open the duties"),
+        ("party", "Open the Party Finder page"),
         ("chores", "Open the chores"),
         ("paths", "Open the paths"),
         ("history", "Open the history"),
@@ -250,6 +251,9 @@ public sealed class Plugin : IDalamudPlugin
                 break;
             case "duties":
                 this.main.Open(Page.Duties);
+                break;
+            case "party":
+                this.main.Open(Page.Party);
                 break;
             case "chores":
                 this.main.Open(Page.Chores);
