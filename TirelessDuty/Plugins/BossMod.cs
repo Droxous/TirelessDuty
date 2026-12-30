@@ -1,3 +1,4 @@
+using System.Globalization;
 using Dalamud.Plugin.Ipc;
 using TirelessDuty.Core;
 
@@ -9,6 +10,7 @@ internal sealed class BossMod : IDisposable
     private const string Prefix = "BossMod.";
     private const string PresetName = "Tireless Duty";
     private const string Movement = "BossMod.Autorotation.MiscAI.NormalMovement";
+    private const string Positional = "BossMod.Autorotation.MiscAI.GoToPositional";
     private const string Distance = "BossMod.Autorotation.MiscAI.StayCloseToTarget";
 
     private const string Preset = $$"""
@@ -16,7 +18,8 @@ internal sealed class BossMod : IDisposable
           "Name": "{{PresetName}}",
           "Modules": {
             "{{Movement}}": [{ "Track": "Destination", "Option": "Pathfind" }],
-            "{{Distance}}": [{ "Track": "range", "Option": "2.6" }]
+            "{{Distance}}": [{ "Track": "range", "Option": "2.6" }],
+            "{{Positional}}": [{ "Track": "Positional", "Option": "Any" }]
           }
         }
         """;
@@ -48,7 +51,7 @@ internal sealed class BossMod : IDisposable
         return known;
     }
 
-    public void Start(JobRole role)
+    public void Start(JobRole role, Configuration config)
     {
         if (!this.IsAvailable)
             return;
@@ -63,8 +66,10 @@ internal sealed class BossMod : IDisposable
 
         // The preset starts with it.
         this.isOn = this.isMoving = this.mayMove = true;
-        var range = role is JobRole.Ranged or JobRole.Healer ? "15" : "2.6";
-        Ipc.Ask(() => this.set.InvokeFunc(PresetName, Distance, "range", range), false);
+        var range = role is JobRole.Ranged or JobRole.Healer ? config.FarRange : config.MeleeRange;
+        Ipc.Ask(() => this.set.InvokeFunc(PresetName, Distance, "range", range.ToString("0.#", CultureInfo.InvariantCulture)), false);
+        if (role == JobRole.Melee && config.KeepBehind)
+            Ipc.Ask(() => this.set.InvokeFunc(PresetName, Positional, "Positional", "Rear"), false);
     }
 
     /// <summary>What it knows about one boss, by the name it has there. Comes back on when the duty is over.</summary>

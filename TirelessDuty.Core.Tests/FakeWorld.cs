@@ -89,7 +89,9 @@ internal sealed class FakeWorld : IPathWorld, IPathActions
         return true;
     }
 
-    public bool OpenCoffer()
+    public void RebuildMap() => this.Write("rebuild");
+
+    public bool OpenCoffer(float radius)
     {
         if (this.Coffers == 0)
             return false;

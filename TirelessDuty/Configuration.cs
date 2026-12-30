@@ -17,10 +17,61 @@ public enum RotationChoice
     None,
 }
 
+/// <summary>Whom to attack first. The numbers are Wrath Combo's.</summary>
+public enum Targeting
+{
+    Mine = 0,
+    HighestMax = 1,
+    LowestMax = 2,
+    HighestCurrent = 3,
+    LowestCurrent = 4,
+    Nearest = 6,
+    Furthest = 7,
+}
+
+/// <summary>Belongs to this computer, so a profile leaves it alone.</summary>
+[AttributeUsage(AttributeTargets.Property)]
+internal sealed class SharedAttribute : Attribute;
+
 [Serializable]
 public sealed class Configuration : IPluginConfiguration
 {
+    [Shared]
     public int Version { get; set; } = 1;
+
+    /// <summary>The name of the profile in use.</summary>
+    [Shared]
+    public string Profile { get; set; } = "Default";
+
+    /// <summary>Which profile a character starts with, by its content id.</summary>
+    [Shared]
+    public Dictionary<ulong, string> ProfileOf { get; set; } = [];
+
+    /// <summary>Their names in the language of the game, for the choice of a party.</summary>
+    [Shared]
+    public List<string> KnownScions { get; set; } = [];
+
+    [Shared]
+    public bool ShowOverlay { get; set; }
+
+    [Shared]
+    public bool OverlayOnlyWhenRunning { get; set; } = true;
+
+    [Shared]
+    public bool OverlayLocked { get; set; }
+
+    [Shared]
+    public bool OverlayPlain { get; set; }
+
+    [Shared]
+    public bool OverlayChores { get; set; }
+
+    [Shared]
+    public bool KeepHistory { get; set; } = true;
+
+    /// <summary>How many steps of the path are drawn into the world. Zero draws nothing.</summary>
+    [Shared]
+    public int DrawSteps { get; set; }
 
     public List<PlanEntry> Plan { get; set; } = [];
 
@@ -53,7 +104,40 @@ public sealed class Configuration : IPluginConfiguration
 
     public bool Loot { get; set; } = true;
 
+    public bool OnlyBossLoot { get; set; }
+
+    /// <summary>How far to go for a coffer that isn't on the path.</summary>
+    public int LootWithin { get; set; }
+
     public bool WallToWall { get; set; }
+
+    /// <summary>The jobs that pull that much. Empty for all of them.</summary>
+    public HashSet<uint> WallToWallJobs { get; set; } = [];
+
+    /// <summary>Whether that also goes for an unrestricted party, without asking for the job.</summary>
+    public bool UnrestrictedWallToWall { get; set; } = true;
+
+    /// <summary>Seconds without getting anywhere, after which another way is looked for.</summary>
+    public int StuckAfter { get; set; } = 10;
+
+    public int StuckReturn { get; set; } = 3;
+
+    /// <summary>The path of a duty for a job, by territory. Job 0 is any other one.</summary>
+    public Dictionary<uint, Dictionary<uint, string>> PathChoices { get; set; } = [];
+
+    public float MeleeRange { get; set; } = 2.6f;
+
+    public float FarRange { get; set; } = 15;
+
+    /// <summary>Melee jobs stand behind their target when they can.</summary>
+    public bool KeepBehind { get; set; } = true;
+
+    public Targeting TankTargets { get; set; } = Targeting.HighestMax;
+
+    public Targeting OtherTargets { get; set; } = Targeting.LowestCurrent;
+
+    /// <summary>Doesn't draw the world while something is running, which saves power.</summary>
+    public bool HideWorld { get; set; }
 
     /// <summary>Deaths after which a duty without other players is given up.</summary>
     public int MostDeaths { get; set; } = 5;

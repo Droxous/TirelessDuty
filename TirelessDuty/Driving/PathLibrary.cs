@@ -60,10 +60,27 @@ internal sealed class PathLibrary
 
     public bool IsEnabled(StoredPath path) => !this.config.DisabledPaths.Contains(path.Id);
 
-    /// <summary>The best path of a duty: an own one first, then the plainest name, since the others are for special ways to play.</summary>
-    public StoredPath? Find(uint territory) => this.all
+    /// <summary>The path the player chose for a job, or for all of them.</summary>
+    public string? ChoiceFor(uint territory, uint job) =>
+        this.config.PathChoices.TryGetValue(territory, out var choices) ? choices.GetValueOrDefault(job) ?? choices.GetValueOrDefault(0u) : null;
+
+    public void Choose(uint territory, uint job, string? path)
+    {
+        if (!this.config.PathChoices.TryGetValue(territory, out var choices))
+            this.config.PathChoices[territory] = choices = [];
+        if (path is null)
+            choices.Remove(job);
+        else
+            choices[job] = path;
+        if (choices.Count == 0)
+            this.config.PathChoices.Remove(territory);
+    }
+
+    /// <summary>The best path of a duty: the chosen one, then an own one, then the plainest name, since the others are for special ways to play.</summary>
+    public StoredPath? Find(uint territory, uint job = 0) => this.all
         .Where(x => x.Path.TerritoryId == territory && x.Path.IsRunnable && this.IsEnabled(x))
-        .OrderByDescending(x => x.IsOwn)
+        .OrderByDescending(x => x.Id == this.ChoiceFor(territory, job))
+        .ThenByDescending(x => x.IsOwn)
         .ThenBy(x => x.Path.Name.Contains('「') || x.Path.Name.Contains("W2W"))
         .ThenBy(x => x.Path.Name.Length)
         .FirstOrDefault();
@@ -80,6 +97,15 @@ internal sealed class PathLibrary
         return System.IO.Path.GetFileName(file);
     }
 
+    /// <summary>Writes a path of this plugin again.</summary>
+    public void Update(StoredPath stored, DutyPath path)
+    {
+        if (!stored.IsOwn)
+            return;
+        File.WriteAllText(stored.File, PathFile.Write(path));
+        this.Reload();
+    }
+
     /// <summary>Only for paths of this plugin.</summary>
     public void Delete(StoredPath path)
     {
@@ -87,6 +113,12 @@ internal sealed class PathLibrary
             return;
         File.Delete(path.File);
         this.config.DisabledPaths.Remove(path.Id);
+        foreach (var (territory, choices) in this.config.PathChoices.ToList())
+        {
+            foreach (var (job, _) in choices.Where(x => x.Value == path.Id).ToList())
+                this.Choose(territory, job, null);
+        }
+
         this.Reload();
     }
 

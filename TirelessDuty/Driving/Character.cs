@@ -20,8 +20,11 @@ internal sealed partial class Character(Navigation navigation, BossMod bossMod, 
     private const float SeesCoffers = 40;
 
     private static readonly TimeSpan Again = TimeSpan.FromSeconds(1.5);
+    private static readonly TimeSpan CofferLimit = TimeSpan.FromSeconds(15);
 
     private readonly HashSet<ulong> opened = [];
+    private ulong wanted;
+    private DateTime wantedSince;
     private DateTime nextUse;
     private DateTime nextAttack;
 
@@ -39,7 +42,7 @@ internal sealed partial class Character(Navigation navigation, BossMod bossMod, 
         return true;
     }
 
-    public bool OpenCoffer() => this.OpenCoffer(SeesCoffers / 4);
+    public void RebuildMap() => navigation.RebuildMap();
 
     public bool OpenCoffer(float radius)
     {
@@ -48,7 +51,10 @@ internal sealed partial class Character(Navigation navigation, BossMod bossMod, 
                                                           Vector3.Distance(x.Position, here) <= radius && !IsOpen(x)));
         if (coffer is null)
             return false;
-        if (this.Use(coffer))
+        if (coffer.GameObjectId != this.wanted)
+            (this.wanted, this.wantedSince) = (coffer.GameObjectId, DateTime.UtcNow);
+        // One that can't be reached doesn't stop everything.
+        if (this.Use(coffer) || DateTime.UtcNow - this.wantedSince > CofferLimit)
             this.opened.Add(coffer.GameObjectId);
         return true;
     }
