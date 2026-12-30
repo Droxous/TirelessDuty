@@ -25,6 +25,17 @@ public static class JobGroups
         MeleeJobs.Contains(jobId) ? JobRole.Melee :
         RangedJobs.Contains(jobId) ? JobRole.Ranged : JobRole.None;
 
+    /// <summary>How close a job that fights from afar has to stand to hit a whole group, or null when it can stay where it is.</summary>
+    public static float? GroupRange(uint jobId, int level) => jobId switch
+    {
+        24 when level >= 45 => 5,
+        28 when level >= 46 => 3,
+        40 when level >= 26 => 3,
+        5 or 23 or 31 when level >= 18 => 8,
+        38 when level >= 15 => 3,
+        _ => null,
+    };
+
     /// <summary>Every job, without the classes they start as.</summary>
     public static IReadOnlyList<uint> Jobs { get; } = [19, 21, 32, 37, 24, 28, 33, 40, 20, 22, 30, 34, 39, 41, 23, 31, 38, 25, 27, 35, 42, 36, 43];
 

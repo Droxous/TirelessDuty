@@ -68,6 +68,8 @@ public class PathFileTests
         Assert.False(ReadOne(Action("StopForCombat", "\"FALSE\"")).IsOn);
         Assert.Equal(StepKind.Checkpoint, ReadOne(Action("Revival")).Kind);
         Assert.Equal(StepKind.Note, ReadOne(Action("MoveTo", tag: "Comment")).Kind);
+        Assert.True(ReadOne(Action("MoveTo", "\"false\"")).IsStraight);
+        Assert.False(ReadOne(Action("MoveTo", "\"true\"")).IsStraight);
         Assert.Equal(StepKind.Note, ReadOne(Action("<-- Comment -->")).Kind);
         Assert.Equal(new NotCondition(new FlagCondition("Jumping61")), ReadOne(Action("WaitFor", "\"ConditionFlag;Jumping61;FALSE\"")).Until);
     }

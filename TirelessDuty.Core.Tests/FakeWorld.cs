@@ -137,6 +137,12 @@ internal sealed class FakeWorld : IPathWorld, IPathActions
 
     public void SendCommand(string command) => this.Write(command);
 
+    public void AdvanceTalk()
+    {
+        if (this.Windows.Remove("Talk"))
+            this.Write("talk");
+    }
+
     public bool AnswerYesNo(bool yes)
     {
         if (!this.Windows.Remove("SelectYesno"))
@@ -162,6 +168,8 @@ internal sealed class FakeWorld : IPathWorld, IPathActions
     public WalkState WalkStraight(Vector3 point)
     {
         this.Write($"straight {point.X}");
+        if (this.Walks is null && this.Unreachable.Contains(point.X))
+            return WalkState.Failed;
         return this.Walks ?? WalkState.Arrived;
     }
 

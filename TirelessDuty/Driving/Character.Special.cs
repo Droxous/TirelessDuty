@@ -51,11 +51,17 @@ internal sealed partial class Character
     public unsafe void Face(Vector3 point)
     {
         ActionManager.Instance()->AutoFaceTargetPosition(&point);
-        // Walking forward goes where the camera looks.
-        var camera = CameraManager.Instance()->GetActiveCamera();
         var way = point - Player.Position;
+        Look(MathF.Atan2(way.X, way.Z));
+        this.facedAt = DateTime.UtcNow;
+    }
+
+    /// <summary>Turns the camera. Walking forward goes where it looks.</summary>
+    private static unsafe void Look(float rotation)
+    {
+        var camera = CameraManager.Instance()->GetActiveCamera();
         if (camera != null)
-            camera->DirH = MathF.IEEERemainder(MathF.Atan2(way.X, way.Z) + MathF.PI, MathF.Tau);
+            camera->DirH = MathF.IEEERemainder(rotation + MathF.PI, MathF.Tau);
     }
 
     public bool Vote(int option)
