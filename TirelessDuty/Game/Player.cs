@@ -3,6 +3,7 @@ using Dalamud.Game.ClientState.Conditions;
 using FFXIVClientStructs.FFXIV.Client.Game;
 using FFXIVClientStructs.FFXIV.Client.Game.Group;
 using FFXIVClientStructs.FFXIV.Client.Game.UI;
+using FFXIVClientStructs.FFXIV.Client.UI.Agent;
 using TirelessDuty.Core;
 
 namespace TirelessDuty.Game;
@@ -46,6 +47,10 @@ internal static unsafe class Player
 
     public static int Level => Svc.PlayerState.Level;
 
+    public static int ItemLevel => UIState.Instance()->CurrentItemLevel;
+
+    public static bool IsRested => AgentHUD.Instance()->ExpRestedExperience > 0;
+
     public static uint CurrentDuty => GameMain.Instance()->CurrentContentFinderConditionId;
 
     public static int FreeSlots => (int)InventoryManager.Instance()->GetEmptySlotsInBag();
@@ -59,7 +64,7 @@ internal static unsafe class Player
         return new PlayerFacts
         {
             Level = Level,
-            ItemLevel = UIState.Instance()->CurrentItemLevel,
+            ItemLevel = ItemLevel,
             Role = Role,
             Party = party,
             LeadsParty = leads,

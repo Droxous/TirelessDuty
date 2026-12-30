@@ -425,7 +425,12 @@ internal sealed class Session : IDisposable
     }
 
     /// <summary>Everything is done, so what comes last follows.</summary>
-    private void EndPlan(string reason) => this.DoChores(ChoreTime.After, () => this.Stop(reason));
+    private void EndPlan(string reason)
+    {
+        this.DoChores(ChoreTime.After, () => this.Stop(reason));
+        if (!this.options.Bare)
+            this.chores.Enqueue(new EndChore(this.config));
+    }
 
     private void Queue()
     {
@@ -731,7 +736,14 @@ internal sealed class Session : IDisposable
 
     private bool HasMore() => this.plan!.Next(this.Facts()).Entry is not null;
 
-    private PlanFacts Facts() => new(DateTime.UtcNow, Player.Level, this.options.Bare ? int.MaxValue : Player.FreeSlots, Catalog.HasBonus);
+    private PlanFacts Facts() => new(DateTime.UtcNow, Player.Level, this.options.Bare ? int.MaxValue : Player.FreeSlots, Catalog.HasBonus)
+    {
+        ItemLevel = Player.ItemLevel,
+        IsRested = Player.IsRested,
+        CountItem = Bags.Count,
+        KnowsSpell = BlueMagic.Knows,
+        IsCollected = this.ChoreBook.Glamour.HasAllOf,
+    };
 
     private void EndEntering()
     {
