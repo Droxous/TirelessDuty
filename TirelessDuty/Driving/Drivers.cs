@@ -25,16 +25,21 @@ internal interface IDriver
 /// <summary>Leads along a path.</summary>
 internal sealed class PathDriver(PathRunner runner, int steps, World world, Character character) : IDriver
 {
+    private static readonly TimeSpan EndLimit = TimeSpan.FromMinutes(3);
+
     private readonly PartyPacer pacer = new();
+    private DateTime? endedAt;
 
     public string Status { get; private set; } = "";
 
-    public string? Problem => runner.Problem;
+    public string? Problem => runner.Problem ??
+        (DateTime.UtcNow - this.endedAt > EndLimit ? "The path is over, but the duty isn't done." : null);
 
     public void Update()
     {
         var mayWalk = this.pacer.MayWalk(DateTime.UtcNow, Player.Position, Player.Companions());
         var state = runner.Update(DateTime.UtcNow, world, character, mayWalk);
+        this.endedAt = state != RunnerState.Done || Player.InCombat ? null : this.endedAt ?? DateTime.UtcNow;
         this.Status = state == RunnerState.Done ? "At the end of the path" :
             !mayWalk ? "Waiting for the party" :
             $"Step {runner.Index + 1} of {steps}: {Describe(runner.Step)}";
@@ -145,11 +150,14 @@ internal sealed class ArenaDriver(Navigation navigation, Character character, Ti
 
     private static readonly TimeSpan Longer = TimeSpan.FromSeconds(30);
 
+    private static readonly TimeSpan EmptyLimit = TimeSpan.FromMinutes(3);
+
     private DateTime since = DateTime.UtcNow;
+    private DateTime? emptySince;
 
     public string Status { get; private set; } = "";
 
-    public string? Problem => null;
+    public string? Problem => DateTime.UtcNow - this.emptySince > EmptyLimit ? "There is nothing to fight here." : null;
 
     public void Update()
     {
@@ -160,6 +168,7 @@ internal sealed class ArenaDriver(Navigation navigation, Character character, Ti
         {
             navigation.Stop();
             this.since = DateTime.UtcNow;
+            this.emptySince = null;
             this.Status = "Fighting";
             return;
         }
@@ -173,10 +182,12 @@ internal sealed class ArenaDriver(Navigation navigation, Character character, Ti
             return;
         }
 
-        this.Status = character.Engage(Arena) ? "Starting the fight" : "There is nothing to fight here. If this goes on, walk on yourself";
+        var engages = character.Engage(Arena);
+        this.emptySince = engages ? null : this.emptySince ?? DateTime.UtcNow;
+        this.Status = engages ? "Starting the fight" : "There is nothing to fight here. If this goes on, walk on yourself";
     }
 
-    public void Restart() => this.since = DateTime.UtcNow;
+    public void Restart() => (this.since, this.emptySince) = (DateTime.UtcNow, null);
 }
 
 /// <summary>Only fights, and leaves the way to the player.</summary>
