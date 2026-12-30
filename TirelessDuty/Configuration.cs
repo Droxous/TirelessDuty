@@ -1,6 +1,7 @@
 using Dalamud.Configuration;
 using TirelessDuty.Chores;
 using TirelessDuty.Core;
+using TirelessDuty.Crucible;
 using TirelessDuty.Driving;
 
 namespace TirelessDuty;
@@ -34,6 +35,8 @@ public sealed class Configuration : IPluginConfiguration
 
     /// <summary>Takes the lowest of the squadron along, instead of whoever is picked in its window.</summary>
     public bool LevelSquadron { get; set; } = true;
+
+    public CrucibleSettings Crucible { get; set; } = new();
 
     public int AcceptDelay { get; set; } = 3;
 
