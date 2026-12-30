@@ -20,7 +20,7 @@ internal sealed partial class Character
 
     private const float MarkRange = 30;
 
-    private const string RewardWindow = "JournalResult";
+    public const string RewardWindow = "JournalResult";
     private const string VoteWindow = "VVDVoteRoute";
     private const int VoteFavorite = 3;
 

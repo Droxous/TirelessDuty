@@ -29,6 +29,7 @@ internal sealed class Rotation(Configuration config) : IDisposable
 
     private RotationChoice used = RotationChoice.None;
     private Guid? lease;
+    private bool isLed;
 
     /// <summary>What fights, as it is set up and installed now.</summary>
     public RotationChoice Choice => config.Rotation switch
@@ -45,9 +46,11 @@ internal sealed class Rotation(Configuration config) : IDisposable
         _ => null,
     };
 
-    public void Start()
+    /// <param name="isLed">The target is chosen here, and isn't changed by whoever fights.</param>
+    public void Start(bool isLed = false)
     {
         this.used = this.Choice;
+        this.isLed = isLed;
         if (this.used == RotationChoice.WrathCombo && !this.StartWrath())
         {
             Chat.Complain("Wrath Combo didn't let Tireless Duty fight. Look at its own settings.");
@@ -65,7 +68,7 @@ internal sealed class Rotation(Configuration config) : IDisposable
                 Ipc.Ask(() => this.setState.InvokeFunc(id, on), 0);
                 break;
             case RotationChoice.RotationSolver:
-                Svc.Commands.ProcessCommand(on ? "/rotation Auto" + this.NameForSolver() : "/rotation Off");
+                Svc.Commands.ProcessCommand(on ? this.isLed ? "/rotation Manual" : "/rotation Auto" + this.NameForSolver() : "/rotation Off");
                 break;
         }
     }
@@ -82,7 +85,7 @@ internal sealed class Rotation(Configuration config) : IDisposable
 
     public void Dispose() => this.Stop();
 
-    private Targeting Targeting => Game.Player.Role == Core.JobRole.Tank ? config.TankTargets : config.OtherTargets;
+    private Targeting Targeting => this.isLed ? Targeting.Mine : Game.Player.Role == Core.JobRole.Tank ? config.TankTargets : config.OtherTargets;
 
     private string NameForSolver() => this.Targeting switch
     {

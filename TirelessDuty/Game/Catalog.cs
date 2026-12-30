@@ -22,6 +22,8 @@ internal sealed class Catalog
     private static readonly uint[] LessonRooms =
         [535, 537, 538, 539, 540, 541, 542, 543, 544, 545, 546, 547, 548, 549, 550, 551, 552, 1127, 1128, 1129];
 
+    private const int TacticalLevel = 49;
+
     private readonly Dictionary<uint, uint> quests = [];
     private readonly Dictionary<uint, DutyInfo> duties = [];
     private readonly Dictionary<uint, uint> instances = [];
@@ -178,6 +180,33 @@ internal sealed class Catalog
     public static JobSet? NextJob(PlanEntry entry, IReadOnlySet<int>? unfit = null) =>
         JobChoice.ForLeveling(Gearsets.Sets().Where(x => unfit?.Contains(x.Gearset) != true), Math.Min(entry.UntilLevel > 0 ? entry.UntilLevel : int.MaxValue, Player.MostLevel), entry.Order, Gearsets.Current);
 
+    /// <summary>All lessons with a job for each role, in order. The tactical ones are the same for everyone, so they come once.</summary>
+    /// <param name="onlyNow">Only with the job that is worn.</param>
+    public List<PlanEntry> LessonPlan(bool onlyNow)
+    {
+        var own = new JobSet(Gearsets.Current, Player.JobId, Player.Level, 0);
+        // The best gearset of each role. Gear doesn't matter much, since the level is lowered.
+        IEnumerable<JobSet> sets = onlyNow ? [own] : Gearsets.Sets().Prepend(own).Where(x => x.Gearset > 0).OrderByDescending(x => x.Level >= TacticalLevel).ThenBy(x => x.Gearset != Gearsets.Current);
+        var rooms = new HashSet<int>();
+        var plan = new List<PlanEntry>();
+        foreach (var group in sets.Where(x => LessonsFor(x.Job, x.Level).Count > 0).GroupBy(x => JobGroups.RoleOf(x.Job) is var role && role is JobRole.Tank or JobRole.Healer ? role : JobRole.Melee).ToList())
+        {
+            // The newest jobs only have the tactical ones.
+            var set = group.OrderByDescending(x => LessonsFor(x.Job, x.Level).Count).First();
+            foreach (var index in LessonsFor(set.Job, set.Level))
+            {
+                var room = index >= 0 && index < LessonRooms.Length ? LessonRooms[index] : 0;
+                if (this.duties.Values.FirstOrDefault(x => x.Kind == DutyKind.Lesson && x.TerritoryId == room) is not { } duty ||
+                    Lessons.KindOf(room) == LessonKind.Tactical && !rooms.Add(index))
+                    continue;
+                plan.Add(PlanEntry.Duty(duty.Id, EntryMode.Lesson) with { Gearset = onlyNow ? 0 : set.Gearset });
+            }
+        }
+
+        // The ones for everyone come last, as they need the highest level.
+        return [.. plan.OrderBy(x => Lessons.KindOf(this.duties[x.Id].TerritoryId) == LessonKind.Tactical)];
+    }
+
     /// <summary>The lessons for the job the character has now.</summary>
     public static IReadOnlyList<int> LessonsFor(uint job, int level)
     {
@@ -189,7 +218,7 @@ internal sealed class Catalog
             2 or 4 or 5 or 7 or 20 or 22 or 23 or 25 or 26 or 27 or 29 or 30 or 31 => Svc.Data.GetExcelSheet<TutorialDPS>().Select(x => x.Objective.RowId),
             _ => [],
         };
-        if (level >= 49 && JobGroups.RoleOf(job) != JobRole.None)
+        if (level >= TacticalLevel && JobGroups.RoleOf(job) != JobRole.None)
             rows = rows.Concat(Svc.Data.GetExcelSheet<TutorialGimmick>().Select(x => x.Objective.RowId));
         return [.. rows.Select(x => (int)x).Distinct()];
     }

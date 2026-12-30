@@ -95,6 +95,8 @@ internal sealed class DutiesPage(App app, Widgets ui)
             });
         }
 
+        if (this.kind == DutyKind.Lesson)
+            this.DrawLessons();
         ImGui.SetNextItemWidth(240 * app.Scale);
         ImGui.InputTextWithHint("##search", Language.Of("Search"), ref this.search, 64);
         ImGui.SameLine();
@@ -103,7 +105,27 @@ internal sealed class DutiesPage(App app, Widgets ui)
         ui.Toggle("Only what is locked", this.onlyLocked, x => (this.onlyLocked, this.onlyPossible) = (x, false), "The lock on the right shows the quest for it.");
         this.DrawTable("duties", app.Catalog.Duties
             .Where(x => x.Kind == this.kind && x.Name.Contains(this.search.Trim(), StringComparison.CurrentCultureIgnoreCase))
-            .Select(x => (PlanEntry.Duty(x.Id, this.mode), x.Name, x.RequiredLevel, app.Paths.Find(x.TerritoryId, Player.JobId) is not null)));
+            .Select(x => (PlanEntry.Duty(x.Id, this.mode), x.Name, x.RequiredLevel, x.Kind == DutyKind.Lesson || app.Paths.Find(x.TerritoryId, Player.JobId) is not null)));
+    }
+
+    private void DrawLessons()
+    {
+        Widgets.Wrapped("Talks to the master, does the exercise and takes the reward. No path is needed. The three tactical ones need Tireless Boss or BossMod, and level 49.", Theme.Muted);
+        using var disabled = ImRaii.Disabled(app.Session.IsRunning);
+        if (ui.Button("lessonsNow", FontAwesomeIcon.Plus, "All lessons for my job"))
+            this.AddLessons(true);
+        ImGui.SameLine();
+        if (ui.Button("lessonsAll", FontAwesomeIcon.Plus, "All lessons of every role"))
+            this.AddLessons(false);
+        ui.Tooltip("Takes one of your gearsets for each role. The jobs that came with Stormblood and later only have the tactical lessons.");
+    }
+
+    private void AddLessons(bool onlyNow)
+    {
+        var plan = app.Catalog.LessonPlan(onlyNow).Where(x => !app.Config.Plan.Contains(x)).ToList();
+        app.Config.Plan.AddRange(plan);
+        app.ConfigChanged();
+        Messenger.Show(plan.Count == 0 ? "There are no more lessons to add." : $"{plan.Count} lessons were put on the list.");
     }
 
     private void DrawLeveling()

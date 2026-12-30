@@ -27,6 +27,7 @@ public sealed class Plugin : IDalamudPlugin
         ("set", "Change a setting, for example \"set LeaveDelay 10\". Without a name it lists them"),
         ("skip", "Leave out the current step of the path"),
         ("daily", "Put today's roulettes on the list and start"),
+        ("novice", "Play all lessons of the Hall of the Novice for your job. \"novice all\" for every role"),
         ("do", "Do a single chore, for example \"do repair\""),
         ("cards", "Open card packs, learn the cards and sell the others"),
         ("flag", "Walk to the flag on the map"),
@@ -196,6 +197,11 @@ public sealed class Plugin : IDalamudPlugin
             case "daily":
                 this.app.AddDailyRoulettes();
                 this.app.StartPlan();
+                break;
+            case "novice":
+                var lessons = this.app.Catalog.LessonPlan(value != "all");
+                if (this.app.Session.Start(lessons, new StopRules()) is { } lessonProblem)
+                    Chat.Complain(lessonProblem);
                 break;
             case "pause":
                 this.app.Session.Pause(!this.app.Session.IsPaused);
