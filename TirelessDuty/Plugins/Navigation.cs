@@ -62,6 +62,18 @@ internal sealed class Navigation : IDisposable
     private readonly ICallGateSubscriber<uint, int, bool, int, MovementOptions?, Task> toApartment =
         Svc.PluginInterface.GetIpcSubscriber<uint, int, bool, int, MovementOptions?, Task>(Prefix + "PathToApartment");
 
+    private readonly ICallGateSubscriber<string> status = Gate<string>("GetNavigationStatus");
+    private readonly ICallGateSubscriber<uint, Vector3, MovementOptions?, Task<(bool Arrived, uint Territory, Vector3 Position)>> toNearby =
+        Svc.PluginInterface.GetIpcSubscriber<uint, Vector3, MovementOptions?, Task<(bool Arrived, uint Territory, Vector3 Position)>>(Prefix + "PathToAllowPartial");
+
+    /// <summary>It only rebuilds its map after it stopped, which takes a moment.</summary>
+    private static readonly TimeSpan StopsWithin = TimeSpan.FromSeconds(1);
+    private static readonly TimeSpan StopLimit = TimeSpan.FromSeconds(6);
+    private static readonly TimeSpan Outdated = TimeSpan.FromMinutes(1);
+
+    private readonly WaySearch search = new();
+    private DateTime? rebuildAsked;
+    private string? news;
     private Task? route;
     private Vector3? goal;
     private ulong followed;
@@ -71,7 +83,19 @@ internal sealed class Navigation : IDisposable
 
     public bool IsWalking => this.route is { IsCompleted: false };
 
+    /// <summary>Whether it stands because it looks for a way, waits at a gate or for its map.</summary>
+    public bool IsSearching => this.rebuildAsked is not null ||
+        (this.IsWalking ? Ipc.Ask(this.status.InvokeFunc, "") is "Pathfinding" or "Planning" or "WaitingForMesh" : !this.IsReady || this.MapStatus() is not null);
+
     public string? LastFailure { get; private set; }
+
+    /// <summary>Why the last way failed. Only tells it once.</summary>
+    public string? TakeNews()
+    {
+        var text = this.news;
+        this.news = null;
+        return text;
+    }
 
     /// <summary>Why nothing can be walked now, or null.</summary>
     public string? FindProblem()
@@ -107,16 +131,26 @@ internal sealed class Navigation : IDisposable
             // It may stop a little earlier than asked, for example at a wall.
             if (running.IsCompletedSuccessfully && IsNear(here, point, within + 2.5f))
                 return WalkState.Arrived;
-            this.LastFailure = running.Exception?.GetBaseException().Message ?? "The way ended too early.";
+            if (this.search.GotCloser(here))
+                return WalkState.Walking;
+            this.news = this.LastFailure = running.Exception?.GetBaseException().Message ?? "The way ended too early.";
             return WalkState.Failed;
         }
+
+        if (this.IsAboutToRebuild())
+            return WalkState.Walking;
 
         // The map loads for a while after entering, which isn't a failure.
         if (!this.IsReady || this.MapStatus() is not null)
             return WalkState.Walking;
 
-        this.Start(() => this.move.InvokeFunc(point, false, new MovementOptions()));
+        var kind = this.search.Next(point, here);
+        this.Start(kind == WayKind.AsFarAsPossible
+            ? () => this.toNearby.InvokeFunc(Svc.ClientState.TerritoryType, point, new MovementOptions())
+            : () => this.move.InvokeFunc(point, false, new MovementOptions { UseJumps = kind == WayKind.Jumps ? null : false }));
         this.goal = point;
+        if (this.route is null)
+            this.search.GotCloser(here);
         return this.route is null ? WalkState.Failed : WalkState.Walking;
     }
 
@@ -186,7 +220,26 @@ internal sealed class Navigation : IDisposable
     public bool IsUsedByOthers => Ipc.Ask(this.isPathing.InvokeFunc, false) && !Ipc.Ask(this.isOwn.InvokeFunc, false);
 
     /// <summary>Its map of this place must be wrong. Until the new one is there <see cref="MapStatus"/> tells so.</summary>
-    public void RebuildMap() => Svc.Commands.ProcessCommand("/tln rebuild ground");
+    public void RebuildMap()
+    {
+        this.Stop();
+        this.rebuildAsked = DateTime.UtcNow;
+    }
+
+    private bool IsAboutToRebuild()
+    {
+        if (this.rebuildAsked is not { } asked)
+            return false;
+        var waited = DateTime.UtcNow - asked;
+        if (waited < StopsWithin || waited < StopLimit && Ipc.Ask(this.isPathing.InvokeFunc, false))
+            return true;
+        this.rebuildAsked = null;
+        // By now it would be another place.
+        if (waited > Outdated)
+            return false;
+        Svc.Commands.ProcessCommand("/tln rebuild ground");
+        return true;
+    }
 
     /// <summary>Whether the camera looks where the character walks.</summary>
     public void TurnCamera(bool on) => Svc.Commands.ProcessCommand(on ? "/tln aligncamera on" : "/tln aligncamera off");

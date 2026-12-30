@@ -37,6 +37,8 @@ internal sealed class FakeWorld : IPathWorld, IPathActions
 
     public WalkState? Walks { get; set; }
 
+    public bool IsSearching { get; set; }
+
     /// <summary>Places without a way, by their first coordinate.</summary>
     public HashSet<float> Unreachable { get; } = [];
 
