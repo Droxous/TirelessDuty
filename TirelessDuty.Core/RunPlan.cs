@@ -148,14 +148,15 @@ public sealed class RunPlan(IReadOnlyList<PlanEntry> entries, StopRules rules, D
             this.skipped[this.current] = true;
     }
 
-    public void Finish(bool success)
+    /// <param name="isWhole">False when the same entry goes on with the next duty, as a deep dungeon does.</param>
+    public void Finish(bool success, bool isWhole = true)
     {
         if (success)
         {
             this.Completed++;
             this.failuresInARow = 0;
             // Leveling ends with the level, and not with a number of runs.
-            if (this.current < this.left.Length && !entries[this.current].EndsWithLevel)
+            if (isWhole && this.current < this.left.Length && !entries[this.current].EndsWithLevel)
                 this.left[this.current]--;
         }
         else

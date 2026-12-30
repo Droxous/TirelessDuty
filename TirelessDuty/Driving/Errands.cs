@@ -87,6 +87,9 @@ internal sealed class Errands(Navigation navigation, Character character)
             GameUi.Close(name);
     }
 
+    /// <summary>Goes up to someone close by and talks to them, without an answer to what comes up.</summary>
+    public void Interact(uint baseId) => character.Interact([baseId]);
+
     public void Halt() => navigation.Stop();
 
     /// <summary>Stops on the way. It is taken again as soon as the routine goes on.</summary>

@@ -16,7 +16,7 @@ Tireless Duty is part of [Aethervault](https://github.com/Droxous/Aethervault), 
 ## What it does
 
 - **Queues** for dungeons, trials, raids, alliance raids, guildhests and roulettes. It checks what came up before it accepts: a duty or party setting you didn't ask for is declined. If you leave the queue yourself, it stops.
-- **Enters everything else too**: Duty Support, Trust, squadron missions, variant dungeons, the Hall of the Novice and the Crucible of the Unbroken.
+- **Enters everything else too**: Duty Support, Trust, squadron missions, variant dungeons, the Hall of the Novice, the Crucible of the Unbroken and the deep dungeons.
 - **Works through a list**, with a number of runs, a gearset and a route for each entry. *Leveling* always takes the best dungeon for your level, if you like with all your jobs: together or one by one. *Add today's roulettes* puts every roulette on it that still has its bonus. A roulette can change to your best gearset with the role in need.
 - **Tells how long it takes**, from your own runs before, and can start by itself at a time of the day. Duties with real players are left out then.
 - **Stops when you want**: at a level or item level, after a time or a number of runs, with certain items or blue magic spells, when the rested bonus is used up, when this week's tomestones are earned, or when your bags are full. Then it can play a sound, log out, close the game, shut the computer down or start AutoRetainer.
@@ -26,10 +26,12 @@ Tireless Duty is part of [Aethervault](https://github.com/Droxous/Aethervault), 
 |---|---|
 | NPCs or unrestricted, with a path | leads along the path |
 | Trial or raid without a path | walks to the boss and fights |
+| Deep dungeon, alone or with your own party | fights until the passage opens, opens chests, uses pomanders, and goes down to the floor you want |
 | Real party, any role but tank | follows the tank, also through doors, and opens coffers |
 | Real party, tank in a dungeon with a path | leads, and waits for whoever falls behind |
 | Real party, tank in a dungeon without a path | you walk, it fights |
 
+- **Goes through deep dungeons**: the Palace of the Dead, Heaven-on-High, Eureka Orthos and Pilgrim's Traverse, ten floors after the other, with the save you choose. It stops when a save leads to other floors than you asked for, and when the game asks something it doesn't know. A save is only reset if you allow it, and only one it just took to the last floor itself, without a stop or a pause since. It never enters with a matched party.
 - **Learns paths.** While it follows a party through a dungeon it has no path for, it writes the way down. You can also record one yourself.
 - **Does chores** before, between and after runs: repairs (yourself or at a mender), better gear, coffers, materia, desynthesis, Grand Company deliveries, Triple Triad cards, armoire and glamour dresser, retainers, food and potions, going home, and commands of other plugins such as `/junkaway desynth`.
 - **Gets out of trouble**: it notices when it doesn't get anywhere, goes back a few steps, has the map rebuilt, and gives up with a reason instead of running against a wall.
@@ -58,6 +60,7 @@ All of them need the same password. It isn't sent, but what follows isn't encryp
 | Lifestream | changing the character |
 | Gearsetter | knowing better gear |
 | GlamourLog | skipping duties whose glamour you have |
+| Palantir | knowing where traps can be in deep dungeons |
 
 ## Paths
 
@@ -81,6 +84,7 @@ A path can only send commands for your own actions, a few gestures, and the plug
 | `run sastasha unrestricted 5` | one duty. `support`, `trust`, `squadron`, `unrestricted` or `players`, and the number of runs |
 | `run leveling trust 90` | the best dungeon each time, until that level |
 | `run leveling all 90` | the same with all jobs |
+| `run palace 51 100` | floors of a deep dungeon: `palace`, `heaven`, `orthos` or `pilgrim`, with the first and the last floor |
 | `queue sastasha players` | only queues and accepts |
 | `daily` | today's roulettes |
 | `here` | plays the duty you are in |
@@ -114,7 +118,7 @@ Automation is against the terms of FFXIV, and accounts have been banned for it. 
 | `TirelessDuty.Run(uint duty, int mode, int runs)` → `string` | starts it. Why it can't, or empty |
 | `TirelessDuty.Stop()` | stops |
 
-`duty` is a row of `ContentFinderCondition`. `mode` is 0 for Duty Support, 1 for real players (only if you allow that in the settings), 2 for an unrestricted party, 3 for Trust, 4 for a squadron, 5 for a variant dungeon, 6 for the Hall of the Novice and 7 for the Crucible.
+`duty` is a row of `ContentFinderCondition`. `mode` is 0 for Duty Support, 1 for real players (only if you allow that in the settings), 2 for an unrestricted party, 3 for Trust, 4 for a squadron, 5 for a variant dungeon, 6 for the Hall of the Novice, 7 for the Crucible and 8 for ten floors of a deep dungeon.
 
 ## Building
 

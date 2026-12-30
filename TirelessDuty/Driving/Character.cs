@@ -39,7 +39,7 @@ internal sealed partial class Character(Navigation navigation, BossMod bossMod, 
         var found = World.Closest(Svc.Objects.Where(x => x.IsTargetable && baseIds.Contains(x.BaseId) && Vector3.Distance(x.Position, here) <= SeesObjects));
         if (found is null)
             return false;
-        this.Use(found);
+        this.TryUse(found);
         return true;
     }
 
@@ -49,13 +49,13 @@ internal sealed partial class Character(Navigation navigation, BossMod bossMod, 
     {
         var here = Player.Position;
         var coffer = World.Closest(Svc.Objects.Where(x => x.ObjectKind == ObjectKind.Treasure && x.IsTargetable && !this.opened.Contains(x.GameObjectId) &&
-                                                          Vector3.Distance(x.Position, here) <= radius && !IsOpen(x)));
+                                                          Vector3.Distance(x.Position, here) <= radius && !IsOpenCoffer(x)));
         if (coffer is null)
             return false;
         if (coffer.GameObjectId != this.wanted)
             (this.wanted, this.wantedSince) = (coffer.GameObjectId, DateTime.UtcNow);
         // One that can't be reached doesn't stop everything.
-        if (this.Use(coffer) || DateTime.UtcNow - this.wantedSince > CofferLimit)
+        if (this.TryUse(coffer) || DateTime.UtcNow - this.wantedSince > CofferLimit)
             this.opened.Add(coffer.GameObjectId);
         return true;
     }
@@ -67,16 +67,23 @@ internal sealed partial class Character(Navigation navigation, BossMod bossMod, 
     {
         if (World.Enemies(radius).FirstOrDefault() is not { } enemy)
             return false;
+        this.Attack(enemy);
+        return true;
+    }
 
+    /// <summary>Walks up to this enemy and attacks it.</summary>
+    public WalkState Attack(IBattleNpc enemy)
+    {
         if (Svc.Targets.Target?.GameObjectId != enemy.GameObjectId)
             Svc.Targets.Target = enemy;
-        if (navigation.WalkTo(enemy.Position, enemy.HitboxRadius + Reach - 0.5f) == WalkState.Arrived && DateTime.UtcNow >= this.nextAttack)
+        var state = navigation.WalkTo(enemy.Position, enemy.HitboxRadius + Reach - 0.5f);
+        if (state == WalkState.Arrived && DateTime.UtcNow >= this.nextAttack)
         {
             this.nextAttack = DateTime.UtcNow + Again;
             UseGeneral(AutoAttack);
         }
 
-        return true;
+        return state;
     }
 
     public void Target(uint baseId)
@@ -124,7 +131,7 @@ internal sealed partial class Character(Navigation navigation, BossMod bossMod, 
     public bool PickOption(int index) => GameUi.Send("SelectString", index) || GameUi.Send("SelectIconString", index);
 
     /// <summary>Walks up to an object and uses it. Returns true in the moment it is used.</summary>
-    private unsafe bool Use(IGameObject target)
+    public unsafe bool TryUse(IGameObject target)
     {
         if (navigation.WalkTo(target.Position, target.HitboxRadius + Reach - 1) != WalkState.Arrived && Vector3.Distance(target.Position, Player.Position) > Reach + target.HitboxRadius)
             return false;
@@ -136,8 +143,10 @@ internal sealed partial class Character(Navigation navigation, BossMod bossMod, 
         return true;
     }
 
-    private static unsafe bool IsOpen(IGameObject coffer)
+    public static unsafe bool IsOpenCoffer(IGameObject coffer)
     {
+        if (coffer.ObjectKind != ObjectKind.Treasure)
+            return false;
         var flags = ((FFXIVClientStructs.FFXIV.Client.Game.Object.Treasure*)coffer.Address)->Flags;
         return flags.HasFlag(FFXIVClientStructs.FFXIV.Client.Game.Object.Treasure.TreasureFlags.Opened) ||
                flags.HasFlag(FFXIVClientStructs.FFXIV.Client.Game.Object.Treasure.TreasureFlags.FadedOut);

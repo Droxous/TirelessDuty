@@ -1,6 +1,7 @@
 using System.Numerics;
 using FFXIVClientStructs.FFXIV.Client.Game;
 using FFXIVClientStructs.FFXIV.Client.Game.UI;
+using TirelessDuty.DeepDungeons;
 
 namespace TirelessDuty.Game;
 
@@ -72,7 +73,7 @@ internal static unsafe class Places
                 return company.BarracksExit;
         }
 
-        return null;
+        return DeepDungeonThings.HallExit();
     }
 
     public static bool IsInn(uint territory) => Companies.Any(x => x.Inn == territory);

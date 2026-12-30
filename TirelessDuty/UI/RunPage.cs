@@ -31,6 +31,7 @@ internal sealed class RunPage(App app, Widgets ui, Action openDuties, Action ope
         EntryMode.Variant => "Variant dungeon",
         EntryMode.Lesson => "Hall of the Novice",
         EntryMode.Crucible => "Crucible",
+        EntryMode.DeepDungeon => "Deep dungeon",
         _ => "Unrestricted",
     };
 
@@ -233,6 +234,18 @@ internal sealed class RunPage(App app, Widgets ui, Action openDuties, Action ope
                         app.ConfigChanged();
                     }
                 }
+            }
+            else if (DeepDungeonFloors.RangeOf(entry) is { } floors)
+            {
+                var last = floors.To.Last;
+                ImGui.SetNextItemWidth(90 * app.Scale);
+                if (ImGui.InputInt("##floor", ref last, DeepDungeon.SetSize, DeepDungeon.SetSize))
+                {
+                    plan[i] = entry with { LastFloor = Math.Clamp(last, floors.From.Last, floors.From.Dungeon.LastFloor) };
+                    app.ConfigChanged();
+                }
+
+                ui.Tooltip("Goes on until this floor, ten by ten");
             }
             else if (entry.Mode == EntryMode.Variant)
             {
