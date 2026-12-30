@@ -59,11 +59,10 @@ jobs:
           built=TirelessDuty/bin/Release/TirelessDuty
           test "$(jq -r .AssemblyVersion $built/TirelessDuty.json)" = "$VERSION"
 
-          before=$(git describe --tags --abbrev=0 --match 'v*' 2> /dev/null || true)
           # The tag may be on a commit outside of this history; then the one here with the same files is meant.
-          if [ -z "$before" ]; then
-            newest=$(git tag --list 'v*' | sort -V | tail -1)
-            if [ -n "$newest" ]; then before=$(git log --format='%H %T' | awk -v tree="$(git rev-parse "$newest^{tree}")" '$2 == tree { print $1; exit }'); fi
+          before=$(git tag --list 'v*' | sort -V | tail -1)
+          if [ -n "$before" ] && ! git merge-base --is-ancestor "$before" HEAD; then
+            before=$(git log --format='%H %T' | awk -v tree="$(git rev-parse "$before^{tree}")" '$2 == tree { print $1; exit }')
           fi
           if [ -n "$before" ]; then git log --no-merges --format='- %s' "$before..HEAD" > notes.md; else echo 'The first version.' > notes.md; fi
 
