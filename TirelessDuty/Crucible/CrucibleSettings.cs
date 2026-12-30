@@ -88,4 +88,7 @@ public sealed class CrucibleSettings
             this.Collections[character] = collection = new CrucibleCollection();
         return collection;
     }
+
+    /// <summary>A map of the board in a window of its own.</summary>
+    public bool ShowBoard { get; set; }
 }

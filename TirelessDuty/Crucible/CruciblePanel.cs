@@ -27,6 +27,7 @@ internal sealed class CruciblePanel(App app, Widgets ui)
         this.DrawFamiliars();
 
         ui.SectionTitle("On the board");
+        this.Toggle("Show a map of the board", app.Config.Crucible.ShowBoard, x => app.Config.Crucible.ShowBoard = x);
         this.DrawBoard();
 
         ui.SectionTitle("Items", "The star puts something first in the chest, the loot and the shop. What is blocked is never taken, bought or used, and sold in the shop.");

@@ -12,6 +12,7 @@ namespace TirelessDuty.UI;
 /// <summary>What is going on, and the list of what comes next.</summary>
 internal sealed class RunPage(App app, Widgets ui, Action openDuties)
 {
+    private string? soundProblem;
     private readonly Picker items = new(ui, () => Svc.Data.GetExcelSheet<Lumina.Excel.Sheets.Item>().Select(x => (x.RowId, x.Name.ExtractText())));
     private readonly Picker spells = new(ui, () => BlueMagic.Spells.Select(x => (x.Id, $"{x.Number}. {x.Name}")));
 
@@ -303,6 +304,29 @@ internal sealed class RunPage(App app, Widgets ui, Action openDuties)
             if (x > 0)
                 Svc.Framework.RunOnFrameworkThread(() => GameChat.Play(x));
         }, config.EndSound == 0 ? "off" : "");
+        this.DrawSoundFile(config);
+    }
+
+    private void DrawSoundFile(Configuration config)
+    {
+        var file = config.EndSoundFile;
+        ImGui.SetNextItemWidth(260 * app.Scale);
+        if (ImGui.InputTextWithHint("##file", "Your own sound: a path to an MP3 or WAV", ref file, 260))
+        {
+            config.EndSoundFile = file.Trim().Trim('"');
+            this.soundProblem = null;
+        }
+
+        if (ImGui.IsItemDeactivatedAfterEdit())
+            app.ConfigChanged();
+        if (config.EndSoundFile.Length == 0)
+            return;
+        ImGui.SameLine();
+        if (ui.IconButton("listen", FontAwesomeIcon.VolumeUp, "Listen to it"))
+            Svc.Framework.RunOnFrameworkThread(() => this.soundProblem = SoundFile.Play(config.EndSoundFile, config.EndSoundVolume));
+        ui.Number("percent loud", config.EndSoundVolume, 1, 100, x => this.Change(() => config.EndSoundVolume = x));
+        if (this.soundProblem is not null)
+            Widgets.Text(this.soundProblem, Theme.Warning);
     }
 
     private void Toggle(string label, bool value, Action<bool> set, string help) => ui.Toggle(label, value, x => this.Change(() => set(x)), help);
@@ -318,6 +342,9 @@ internal sealed class RunPage(App app, Widgets ui, Action openDuties)
         if (app.Session.Log.Count == 0)
             return;
         ui.SectionTitle("What happened");
+        if (ui.Button("copy", FontAwesomeIcon.Copy, "Copy"))
+            ImGui.SetClipboardText(string.Join(Environment.NewLine, app.Session.Log.Select(x => $"{x.Time:HH:mm:ss} {x.Text}")));
+        ui.Tooltip("Everything since the start, for example to ask for help. More details are in the Dalamud log (/xllog).");
         foreach (var (time, text) in app.Session.Log.AsEnumerable().Reverse().Take(50))
         {
             Widgets.Text($"{time:HH:mm}", Theme.Faint);

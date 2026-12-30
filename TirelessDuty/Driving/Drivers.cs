@@ -50,6 +50,8 @@ internal sealed class PathDriver(PathRunner runner, DutyPath path, World world, 
             $"Step {runner.Index + 1} of {path.Steps.Count}: {Describe(runner.Step)}";
     }
 
+    public void Skip() => runner.Skip(character);
+
     private static string Describe(PathStep? step) => step switch
     {
         null => "",

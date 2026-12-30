@@ -53,6 +53,13 @@ public sealed class Configuration : IPluginConfiguration
     public List<string> KnownScions { get; set; } = [];
 
     [Shared]
+    public bool OpenAtLogin { get; set; }
+
+    /// <summary>The small window keeps its lower edge when its height changes.</summary>
+    [Shared]
+    public bool OverlayGrowsUp { get; set; }
+
+    [Shared]
     public bool ShowOverlay { get; set; }
 
     [Shared]
@@ -119,6 +126,9 @@ public sealed class Configuration : IPluginConfiguration
     public int LeaveDelay { get; set; } = 15;
 
     public bool Leave { get; set; } = true;
+
+    /// <summary>Seconds before leaving a finished duty without strangers.</summary>
+    public int OwnLeaveDelay { get; set; } = 3;
 
     public bool Loot { get; set; } = true;
 
@@ -228,6 +238,11 @@ public sealed class Configuration : IPluginConfiguration
 
     /// <summary>One of the sounds of the chat, or zero.</summary>
     public int EndSound { get; set; }
+
+    /// <summary>A sound file to play instead, or empty.</summary>
+    public string EndSoundFile { get; set; } = "";
+
+    public int EndSoundVolume { get; set; } = 50;
 
     public bool AnswerForAutoDuty { get; set; } = true;
 

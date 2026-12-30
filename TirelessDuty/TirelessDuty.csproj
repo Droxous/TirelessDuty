@@ -4,11 +4,13 @@
     <Name>Tireless Duty</Name>
     <Author>Droxous</Author>
     <Punchline>Queues for dungeons, trials, raids and roulettes, and plays them with NPCs or real parties.</Punchline>
-    <Description>Goes through your duties: with Duty Support, with an unrestricted party, or with other players through the Duty Finder.
+    <Description>Goes through your duties: with NPCs, with an unrestricted party, with several of your own characters, or with other players through the Duty Finder.
 
 - Queues for duties and roulettes, checks what comes up and accepts it.
 - Plays dungeons along a path, follows the tank in real parties, and learns the path while it does.
-- Works through a list of duties, or all of today's roulette bonuses.
+- Works through a list of duties, or all of today's roulette bonuses, and stops when you want.
+- Trust, squadrons, variant dungeons, the Hall of the Novice and the Crucible of the Unbroken.
+- Repairs, gear, materia, desynthesis, deliveries, retainers and more in between.
 - Walks with Tireless Navigation, runs duties for Tireless, and lets JunkAway tidy up in between.
 
 This version is new and has not been tested in the running game yet. Stay with it, and start with Duty Support.</Description>
