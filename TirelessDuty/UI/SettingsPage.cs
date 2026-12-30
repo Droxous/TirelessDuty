@@ -19,8 +19,9 @@ internal sealed class SettingsPage(App app, Widgets ui)
     [
         ("TirelessNavigation", "Walks. Nothing works without it."),
         ("BossMod", "Dodges in fights. Tireless Boss, BossMod or BossModReborn."),
-        ("WrathCombo", "Fights. Wrath Combo or Rotation Solver."),
-        ("RotationSolver", "Fights. Wrath Combo or Rotation Solver."),
+        ("TirelessCombat", "Fights. Tireless Combat, Wrath Combo or Rotation Solver."),
+        ("WrathCombo", "Fights. Tireless Combat, Wrath Combo or Rotation Solver."),
+        ("RotationSolver", "Fights. Tireless Combat, Wrath Combo or Rotation Solver."),
         (AutoRetainer.Name, "Sends out retainers and submersibles, also of other characters."),
         (Lifestream.Name, "Changes the character."),
         ("Tireless", "Does the quests that open a duty."),
@@ -234,6 +235,7 @@ internal sealed class SettingsPage(App app, Widgets ui)
         this.Choose("##rotation", this.Config.Rotation, x => x switch
         {
             RotationChoice.Automatic => "What is installed",
+            RotationChoice.TirelessCombat => "Tireless Combat",
             RotationChoice.WrathCombo => "Wrath Combo",
             RotationChoice.RotationSolver => "Rotation Solver",
             _ => "I fight myself",

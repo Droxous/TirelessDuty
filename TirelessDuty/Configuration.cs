@@ -17,6 +17,9 @@ public enum RotationChoice
 
     /// <summary>The player fights, or another plugin that isn't controlled from here.</summary>
     None,
+
+    /// <summary>Last, because the settings store numbers.</summary>
+    TirelessCombat,
 }
 
 /// <summary>Whom to attack first. The numbers are Wrath Combo's.</summary>
