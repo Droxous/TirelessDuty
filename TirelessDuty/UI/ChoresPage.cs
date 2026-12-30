@@ -33,12 +33,12 @@ internal sealed class ChoresPage(App app, Widgets ui)
         if (!table)
             return;
         ImGui.TableSetupScrollFreeze(0, 1);
-        ImGui.TableSetupColumn("Chore", ImGuiTableColumnFlags.WidthStretch);
-        ImGui.TableSetupColumn("Before");
-        ImGui.TableSetupColumn("Between");
-        ImGui.TableSetupColumn("After");
-        ImGui.TableSetupColumn("In the queue");
-        ImGui.TableSetupColumn("Every");
+        ImGui.TableSetupColumn(Language.Of("Chore"), ImGuiTableColumnFlags.WidthStretch);
+        ImGui.TableSetupColumn(Language.Of("Before"));
+        ImGui.TableSetupColumn(Language.Of("Between"));
+        ImGui.TableSetupColumn(Language.Of("After"));
+        ImGui.TableSetupColumn(Language.Of("In the queue"));
+        ImGui.TableSetupColumn(Language.Of("Every"));
         ImGui.TableSetupColumn("##move");
         ImGui.TableSetupColumn("##now");
         ImGui.TableHeadersRow();
@@ -128,7 +128,7 @@ internal sealed class ChoresPage(App app, Widgets ui)
         if (craft.FindProblem() is not null && this.Config.CraftList == 0 && craft.Lists.Count == 0)
             return;
         ImGui.SetNextItemWidth(ComboWidth * app.Scale);
-        using (var combo = ImRaii.Combo("##list", craft.Lists.GetValueOrDefault(this.Config.CraftList) ?? "Pick a list"))
+        using (var combo = ImRaii.Combo("##list", craft.Lists.GetValueOrDefault(this.Config.CraftList) ?? Language.Of("Pick a list")))
         {
             foreach (var (id, name) in combo ? craft.Lists : [])
             {
@@ -252,15 +252,15 @@ internal sealed class ChoresPage(App app, Widgets ui)
     private void DrawBell()
     {
         ImGui.SetNextItemWidth(ComboWidth * app.Scale);
-        using (var combo = ImRaii.Combo("Summoning bell", Places.Bells.TryGetValue(this.Config.BellTerritory, out var bell) ? bell.Name : "At home"))
+        using (var combo = ImRaii.Combo(Language.Of("Summoning bell"), Language.Of(Places.Bells.TryGetValue(this.Config.BellTerritory, out var bell) ? bell.Name : "At home")))
         {
             if (combo)
             {
-                if (ImGui.Selectable("At home", this.Config.BellTerritory == 0))
+                if (ImGui.Selectable(Language.Of("At home"), this.Config.BellTerritory == 0))
                     this.Change(() => this.Config.BellTerritory = 0);
                 foreach (var (territory, place) in Places.Bells)
                 {
-                    if (ImGui.Selectable(place.Name, this.Config.BellTerritory == territory))
+                    if (ImGui.Selectable(Language.Of(place.Name), this.Config.BellTerritory == territory))
                         this.Change(() => this.Config.BellTerritory = territory);
                 }
             }
@@ -312,7 +312,7 @@ internal sealed class ChoresPage(App app, Widgets ui)
                 this.Change(() => this.Config.Consumables.Remove(chosen));
             ImGui.SameLine();
             var hq = chosen.IsHq;
-            if (ImGui.Checkbox("high quality", ref hq))
+            if (ImGui.Checkbox(Language.Of("high quality"), ref hq))
                 this.Change(() => this.Config.Consumables[this.Config.Consumables.IndexOf(chosen)] = chosen with { IsHq = hq });
         }
 
@@ -327,7 +327,7 @@ internal sealed class ChoresPage(App app, Widgets ui)
         var remove = ui.IconButton("remove", FontAwesomeIcon.Times, "Remove");
         ImGui.SameLine(0, 2 * app.Scale);
         ImGui.AlignTextToFramePadding();
-        ImGui.Text(name);
+        ImGui.Text(Language.Of(name));
         return remove;
     }
 
@@ -374,10 +374,10 @@ internal static class GearsetCombo
         ImGui.SetNextItemWidth(220 * app.Scale);
         var sets = Gearsets.All();
         var current = sets.FirstOrDefault(x => x.Number == value);
-        using var combo = ImRaii.Combo(label, value == 0 ? "Stay as you are" : current.Number == 0 ? $"Gearset {value} (missing)" : $"{current.Number}. {current.Name}");
+        using var combo = ImRaii.Combo(Language.Of(label), Language.Of(value == 0 ? "Stay as you are" : current.Number == 0 ? $"Gearset {value} (missing)" : $"{current.Number}. {current.Name}"));
         if (!combo)
             return null;
-        if (ImGui.Selectable("Stay as you are", value == 0))
+        if (ImGui.Selectable(Language.Of("Stay as you are"), value == 0))
             picked = 0;
         foreach (var (number, _, name) in sets)
         {

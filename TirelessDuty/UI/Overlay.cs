@@ -86,7 +86,7 @@ internal sealed class Overlay : Window
         foreach (var (kind, icon) in Buttons)
         {
             if (this.ui.IconButton(kind.ToString(), icon, session.ChoreBook[kind].Title) && session.Do(kind) is { } problem)
-                Svc.Chat.PrintError(problem, "Tireless Duty");
+                Chat.Complain(problem);
             ImGui.SameLine(0, 0);
         }
 

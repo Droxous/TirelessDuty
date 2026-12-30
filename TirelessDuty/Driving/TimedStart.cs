@@ -52,7 +52,7 @@ internal sealed class TimedStart(App app)
         this.startsAt = DateTime.UtcNow + Warning;
         var text = $"The list starts in {Warning.TotalSeconds:0} seconds. /td stop keeps it from doing so.";
         Messenger.Show(text);
-        Svc.Chat.Print(text, "Tireless Duty");
+        Chat.Say(text);
     }
 
     /// <summary>Whether neither the player nor Tireless is in the middle of something.</summary>
@@ -65,7 +65,7 @@ internal sealed class TimedStart(App app)
         var problem = entries.Count == 0 ? "There is nothing on the list that can start by itself." : app.Session.Start(entries, app.Config.Rules);
         if (problem is null)
             return;
-        Svc.Chat.PrintError(problem, "Tireless Duty");
+        Chat.Complain(problem);
         app.Messenger.Send($"The list didn't start: {problem}");
     }
 }

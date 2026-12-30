@@ -91,11 +91,11 @@ internal sealed class HistoryPage(App app, Widgets ui)
         if (!table)
             return;
         ImGui.TableSetupScrollFreeze(0, 1);
-        ImGui.TableSetupColumn("Duty", ImGuiTableColumnFlags.WidthStretch);
-        ImGui.TableSetupColumn("As");
-        ImGui.TableSetupColumn("At");
-        ImGui.TableSetupColumn("Average");
-        ImGui.TableSetupColumn("Runs");
+        ImGui.TableSetupColumn(Language.Of("Duty"), ImGuiTableColumnFlags.WidthStretch);
+        ImGui.TableSetupColumn(Language.Of("As"));
+        ImGui.TableSetupColumn(Language.Of("At"));
+        ImGui.TableSetupColumn(Language.Of("Average"));
+        ImGui.TableSetupColumn(Language.Of("Runs"));
         ImGui.TableHeadersRow();
         foreach (var (name, time) in this.waits)
         {
@@ -121,12 +121,12 @@ internal sealed class HistoryPage(App app, Widgets ui)
         if (!table)
             return;
         ImGui.TableSetupScrollFreeze(0, 1);
-        ImGui.TableSetupColumn("Duty", ImGuiTableColumnFlags.WidthStretch);
-        ImGui.TableSetupColumn("Done");
-        ImGui.TableSetupColumn("Average");
-        ImGui.TableSetupColumn("Best");
-        ImGui.TableSetupColumn("Defeats");
-        ImGui.TableSetupColumn("Experience per hour");
+        ImGui.TableSetupColumn(Language.Of("Duty"), ImGuiTableColumnFlags.WidthStretch);
+        ImGui.TableSetupColumn(Language.Of("Done"));
+        ImGui.TableSetupColumn(Language.Of("Average"));
+        ImGui.TableSetupColumn(Language.Of("Best"));
+        ImGui.TableSetupColumn(Language.Of("Defeats"));
+        ImGui.TableSetupColumn(Language.Of("Experience per hour"));
         ImGui.TableHeadersRow();
         foreach (var (name, sum) in this.byDuty)
         {
@@ -153,20 +153,20 @@ internal sealed class HistoryPage(App app, Widgets ui)
         this.filter = this.filter with { Since = Spans[this.span].Days == 0 ? default : DateTime.Today.AddDays(1 - Spans[this.span].Days).ToUniversalTime() };
         var search = this.filter.Name;
         ImGui.SetNextItemWidth(200 * app.Scale);
-        if (ImGui.InputTextWithHint("##search", "Search", ref search, 64))
+        if (ImGui.InputTextWithHint("##search", Language.Of("Search"), ref search, 64))
             this.filter = this.filter with { Name = search };
 
         ImGui.SameLine();
         ImGui.SetNextItemWidth(110 * app.Scale);
-        using (var jobs = ImRaii.Combo("##job", this.filter.Job == 0 ? "Any job" : JobName(this.filter.Job)))
+        using (var jobs = ImRaii.Combo("##job", Language.Of(this.filter.Job == 0 ? "Any job" : JobName(this.filter.Job))))
         {
             if (jobs)
             {
-                if (ImGui.Selectable("Any job", this.filter.Job == 0))
+                if (ImGui.Selectable(Language.Of("Any job"), this.filter.Job == 0))
                     this.filter = this.filter with { Job = 0 };
                 foreach (var job in app.History.Runs.Select(x => x.Job).Distinct().Order())
                 {
-                    if (ImGui.Selectable(JobName(job), this.filter.Job == job))
+                    if (ImGui.Selectable(Language.Of(JobName(job)), this.filter.Job == job))
                         this.filter = this.filter with { Job = job };
                 }
             }
@@ -174,10 +174,10 @@ internal sealed class HistoryPage(App app, Widgets ui)
 
         ImGui.SameLine();
         ImGui.SetNextItemWidth(180 * app.Scale);
-        using var characters = ImRaii.Combo("##character", this.filter.Character.Length == 0 ? "Any character" : this.filter.Character);
+        using var characters = ImRaii.Combo("##character", Language.Of(this.filter.Character.Length == 0 ? "Any character" : this.filter.Character));
         if (!characters)
             return;
-        if (ImGui.Selectable("Any character", this.filter.Character.Length == 0))
+        if (ImGui.Selectable(Language.Of("Any character"), this.filter.Character.Length == 0))
             this.filter = this.filter with { Character = "" };
         foreach (var name in app.History.Runs.Select(x => x.Character).Where(x => x.Length > 0).Distinct().Order())
         {
@@ -215,13 +215,13 @@ internal sealed class HistoryPage(App app, Widgets ui)
         if (!table)
             return;
         ImGui.TableSetupScrollFreeze(0, 1);
-        ImGui.TableSetupColumn("When");
-        ImGui.TableSetupColumn("Duty", ImGuiTableColumnFlags.WidthStretch);
-        ImGui.TableSetupColumn("With");
-        ImGui.TableSetupColumn("Job");
-        ImGui.TableSetupColumn("Item level");
-        ImGui.TableSetupColumn("Defeats");
-        ImGui.TableSetupColumn("Time");
+        ImGui.TableSetupColumn(Language.Of("When"));
+        ImGui.TableSetupColumn(Language.Of("Duty"), ImGuiTableColumnFlags.WidthStretch);
+        ImGui.TableSetupColumn(Language.Of("With"));
+        ImGui.TableSetupColumn(Language.Of("Job"));
+        ImGui.TableSetupColumn(Language.Of("Item level"));
+        ImGui.TableSetupColumn(Language.Of("Defeats"));
+        ImGui.TableSetupColumn(Language.Of("Time"));
         ImGui.TableHeadersRow();
         foreach (var run in this.shown)
         {

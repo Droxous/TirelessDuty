@@ -33,7 +33,7 @@ internal sealed class PathsPage(App app, Widgets ui)
             Util.OpenLink(paths.OwnFolder);
         ImGui.SameLine();
         ImGui.SetNextItemWidth(220 * app.Scale);
-        ImGui.InputTextWithHint("##search", "Search", ref this.search, 64);
+        ImGui.InputTextWithHint("##search", Language.Of("Search"), ref this.search, 64);
 
         var runnable = paths.All.Count(x => x.Path.IsRunnable);
         Widgets.Text($"{runnable} can be used, {paths.All.Count - runnable} need something that Tireless Duty can't do" + (paths.Unreadable > 0 ? $", {paths.Unreadable} can't be read" : ""), Theme.Muted);
@@ -54,7 +54,7 @@ internal sealed class PathsPage(App app, Widgets ui)
         Widgets.Text($"Recording: {recorder.Count} steps, {recorder.Bosses} bosses", Theme.Danger);
         void Mark(string label, StepKind kind, string help, params string[] args)
         {
-            if (ImGui.Button(label))
+            if (ImGui.Button(Language.Of(label)))
                 recorder.AddHere(kind, Player.Position, args);
             ui.Tooltip(help);
             ImGui.SameLine();
@@ -64,7 +64,7 @@ internal sealed class PathsPage(App app, Widgets ui)
         Mark("Boss", StepKind.Boss, "A boss fight starts here");
         Mark("Clear", StepKind.KillInRange, "Fight everything around here first", "20");
         Mark("Checkpoint", StepKind.Checkpoint, "Go on from here after a defeat");
-        if (ImGui.Button("Undo"))
+        if (ImGui.Button(Language.Of("Undo")))
             recorder.Undo();
 
         if (ui.Button("save", FontAwesomeIcon.Save, "Save", Theme.Accent, recorder.Count > 0))
@@ -80,10 +80,10 @@ internal sealed class PathsPage(App app, Widgets ui)
         if (!table)
             return;
         ImGui.TableSetupScrollFreeze(0, 1);
-        ImGui.TableSetupColumn("On");
-        ImGui.TableSetupColumn("Path", ImGuiTableColumnFlags.WidthStretch);
-        ImGui.TableSetupColumn("From");
-        ImGui.TableSetupColumn("Used for");
+        ImGui.TableSetupColumn(Language.Of("On"));
+        ImGui.TableSetupColumn(Language.Of("Path"), ImGuiTableColumnFlags.WidthStretch);
+        ImGui.TableSetupColumn(Language.Of("From"));
+        ImGui.TableSetupColumn(Language.Of("Used for"));
         ImGui.TableSetupColumn("##delete");
         ImGui.TableHeadersRow();
 
@@ -155,13 +155,13 @@ internal sealed class PathsPage(App app, Widgets ui)
         var jobs = choices?.Where(x => x.Value == stored.Id && x.Key != 0).Select(x => HistoryPage.JobName(x.Key)).ToList() ?? [];
         var isForAll = choices?.GetValueOrDefault(0u) == stored.Id;
         var label = isForAll ? "All jobs" : jobs.Count > 0 ? string.Join(", ", jobs) : isUsed ? "You, now" : "";
-        using var combo = ImRaii.Combo("##for", label);
+        using var combo = ImRaii.Combo("##for", Language.Of(label));
         if (!combo)
             return;
         var job = Player.JobId;
-        if (ImGui.Selectable("All jobs", isForAll))
+        if (ImGui.Selectable(Language.Of("All jobs"), isForAll))
             this.Choose(territory, 0, isForAll ? null : stored.Id);
-        if (job != 0 && ImGui.Selectable($"{HistoryPage.JobName(job)} only", choices?.GetValueOrDefault(job) == stored.Id))
+        if (job != 0 && ImGui.Selectable(Language.Of($"{HistoryPage.JobName(job)} only"), choices?.GetValueOrDefault(job) == stored.Id))
             this.Choose(territory, job, choices?.GetValueOrDefault(job) == stored.Id ? null : stored.Id);
     }
 
@@ -188,7 +188,7 @@ internal sealed class PathsPage(App app, Widgets ui)
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
             Svc.Log.Error(e, "The path can't be copied");
-            Svc.Chat.PrintError($"The path can't be copied: {e.Message}", "Tireless Duty");
+            Chat.Complain($"The path can't be copied: {e.Message}");
         }
     }
 

@@ -1,6 +1,7 @@
 using System.Net.Http;
 using System.Text;
 using TirelessDuty.Core;
+using TirelessDuty.UI;
 
 namespace TirelessDuty.Game;
 
@@ -13,7 +14,7 @@ internal sealed class Messenger(Configuration config) : IDisposable
         Svc.Notifications.AddNotification(new Dalamud.Interface.ImGuiNotification.Notification
         {
             Title = "Tireless Duty",
-            Content = text,
+            Content = Language.Of(text),
             InitialDuration = TimeSpan.FromSeconds(12),
         });
 
@@ -21,7 +22,7 @@ internal sealed class Messenger(Configuration config) : IDisposable
     public void Send(string text)
     {
         if (config.Webhook.Length > 0 && Webhook.FindProblem(config.Webhook) is null)
-            _ = this.SendAsync(config.Webhook, text);
+            _ = this.SendAsync(config.Webhook, Language.Of(text));
     }
 
     /// <summary>Returns why it didn't arrive, or null.</summary>

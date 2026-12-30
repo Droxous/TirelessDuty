@@ -35,7 +35,7 @@ internal sealed class Picker(Widgets ui, Func<IEnumerable<(uint Id, string Name)
         if (ImGui.IsWindowAppearing())
             ImGui.SetKeyboardFocusHere();
         ImGui.SetNextItemWidth(-1);
-        ImGui.InputTextWithHint("##search", "Search", ref this.search, 64);
+        ImGui.InputTextWithHint("##search", Language.Of("Search"), ref this.search, 64);
         using var list = ImRaii.Child("results", Vector2.Zero);
         if (!list)
             return null;

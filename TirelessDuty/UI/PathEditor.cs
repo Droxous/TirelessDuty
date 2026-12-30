@@ -88,7 +88,7 @@ internal sealed class PathEditor(App app, Widgets ui)
             var line = $"{i}  {NameOf(step.Kind)}  {string.Join(", ", step.Args)}";
             if (step.Note.Length > 0)
                 line += $"  ({step.Note})";
-            if (ImGui.Selectable(line, this.selected == i))
+            if (ImGui.Selectable(Language.Of(line), this.selected == i))
                 this.Select(edit, i);
         }
     }
@@ -133,13 +133,13 @@ internal sealed class PathEditor(App app, Widgets ui)
         }
 
         ImGui.SetNextItemWidth(220 * app.Scale);
-        using (var combo = ImRaii.Combo("What", NameOf(step.Kind), ImGuiComboFlags.HeightLarge))
+        using (var combo = ImRaii.Combo(Language.Of("What"), Language.Of(NameOf(step.Kind)), ImGuiComboFlags.HeightLarge))
         {
             if (combo)
             {
                 foreach (var kind in Kinds)
                 {
-                    if (ImGui.Selectable(NameOf(kind), kind == step.Kind))
+                    if (ImGui.Selectable(Language.Of(NameOf(kind)), kind == step.Kind))
                         this.Change(edit, at, step with { Kind = kind });
                 }
             }
@@ -149,14 +149,14 @@ internal sealed class PathEditor(App app, Widgets ui)
 
         var arguments = string.Join("; ", step.Args);
         ImGui.SetNextItemWidth(220 * app.Scale);
-        if (ImGui.InputText("With", ref arguments, 400))
+        if (ImGui.InputText(Language.Of("With"), ref arguments, 400))
             this.Change(edit, at, step with { Args = [.. arguments.Split(';', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)] });
         ui.Tooltip(HelpOf(step.Kind) + "\nSeveral values are separated with a semicolon.");
         Widgets.Wrapped(HelpOf(step.Kind), Theme.Muted);
 
         var note = step.Note;
         ImGui.SetNextItemWidth(220 * app.Scale);
-        if (ImGui.InputText("Note", ref note, 200))
+        if (ImGui.InputText(Language.Of("Note"), ref note, 200))
             this.Change(edit, at, step with { Note = note });
 
         Widgets.Text("Only for runs that are", Theme.Muted);
@@ -165,13 +165,13 @@ internal sealed class PathEditor(App app, Widgets ui)
             if (scope != Scopes[0])
                 ImGui.SameLine();
             var on = step.Scope.HasFlag(scope);
-            if (ImGui.Checkbox(scope switch
+            if (ImGui.Checkbox(Language.Of(scope switch
                 {
                     StepScope.Synced => "synced",
                     StepScope.Unsynced => "unrestricted",
                     StepScope.WallToWall => "wall to wall",
                     _ => "for loot",
-                }, ref on))
+                }), ref on))
                 this.Change(edit, at, step with { Scope = on ? step.Scope | scope : step.Scope & ~scope });
         }
 
@@ -254,7 +254,7 @@ internal sealed class PathEditor(App app, Widgets ui)
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
             Svc.Log.Error(e, "The path can't be saved");
-            Svc.Chat.PrintError($"The path can't be saved: {e.Message}", "Tireless Duty");
+            Chat.Complain($"The path can't be saved: {e.Message}");
             return false;
         }
     }
@@ -266,7 +266,7 @@ internal sealed class PathEditor(App app, Widgets ui)
         this.sureToLeave = false;
     }
 
-    private static string NameOf(StepKind kind) => kind switch
+    public static string NameOf(StepKind kind) => kind switch
     {
         StepKind.WaitFor => "Wait for something",
         StepKind.StopForCombat => "Stop for fights",

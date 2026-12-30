@@ -23,4 +23,7 @@ This version is new and has not been tested in the running game yet. Stay with i
     <ProjectReference Include="..\TirelessDuty.Core\TirelessDuty.Core.csproj" />
     <Content Include="images\icon.png" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="Languages/*.json" LogicalName="TirelessDuty.Languages.%(Filename)%(Extension)" />
+  </ItemGroup>
 </Project>

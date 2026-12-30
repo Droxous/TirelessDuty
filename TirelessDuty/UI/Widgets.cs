@@ -15,13 +15,13 @@ internal sealed class Widgets(App app)
     public static void Text(string text, Vector4 color)
     {
         using var _ = ImRaii.PushColor(ImGuiCol.Text, color);
-        ImGui.Text(text);
+        ImGui.Text(Language.Of(text));
     }
 
     public static void Wrapped(string text, Vector4 color)
     {
         using var _ = ImRaii.PushColor(ImGuiCol.Text, color);
-        ImGui.TextWrapped(text);
+        ImGui.TextWrapped(Language.Of(text));
     }
 
     public void Icon(FontAwesomeIcon icon, Vector4 color)
@@ -33,7 +33,7 @@ internal sealed class Widgets(App app)
     public void Heading(string text, string? description = null)
     {
         ImGui.SetWindowFontScale(1.25f);
-        ImGui.Text(text);
+        ImGui.Text(Language.Of(text));
         ImGui.SetWindowFontScale(1f);
         if (description is not null)
             Wrapped(description, Theme.Muted);
@@ -57,12 +57,13 @@ internal sealed class Widgets(App app)
         using var padding = ImRaii.PushStyle(ImGuiStyleVar.WindowPadding, this.S(10, 8));
         using var tooltip = ImRaii.Tooltip();
         using var wrap = ImRaii.TextWrapPos(320 * this.Scale);
-        ImGui.Text(text);
+        ImGui.Text(Language.Of(text));
     }
 
     /// <summary>A button with an icon in front of its label.</summary>
     public bool Button(string id, FontAwesomeIcon icon, string label, Vector4? color = null, bool enabled = true, float width = 0, bool filled = false)
     {
+        label = Language.Of(label);
         var glyph = icon.ToIconString();
         Vector2 iconSize;
         using (app.PushIconFont())
@@ -126,6 +127,7 @@ internal sealed class Widgets(App app)
     /// <summary>A small rounded label.</summary>
     public void Pill(string text, Vector4 color)
     {
+        text = Language.Of(text);
         var padding = this.S(8, 2);
         var size = ImGui.CalcTextSize(text) + (padding * 2);
         var origin = ImGui.GetCursorScreenPos();
@@ -135,7 +137,7 @@ internal sealed class Widgets(App app)
         draw.AddText(origin + padding, color.U32(), text);
     }
 
-    private static string ChipText(string label, int? count) => count is null ? label : $"{label}  {count}";
+    private static string ChipText(string label, int? count) => count is null ? Language.Of(label) : $"{Language.Of(label)}  {count}";
 
     /// <summary>One option of a row of mutually exclusive filters.</summary>
     public bool Chip(string label, int? count, bool active, Vector4 color)
@@ -154,7 +156,8 @@ internal sealed class Widgets(App app)
         var height = ImGui.GetTextLineHeight() * 1.15f;
         var width = height * 1.8f;
         var origin = ImGui.GetCursorScreenPos();
-        var textSize = ImGui.CalcTextSize(label);
+        var shown = Language.Of(label);
+        var textSize = ImGui.CalcTextSize(shown);
         var clicked = ImGui.InvisibleButton($"##toggle{label}", new Vector2(width + (10 * this.Scale) + textSize.X, height));
         var hovered = ImGui.IsItemHovered();
         if (help is not null)
@@ -166,7 +169,7 @@ internal sealed class Widgets(App app)
         var radius = (height / 2) - (2.5f * this.Scale);
         var knob = origin + new Vector2(value ? width - (height / 2) : height / 2, height / 2);
         draw.AddCircleFilled(knob, radius, (value ? Theme.Sidebar : Theme.Muted).U32());
-        draw.AddText(origin + new Vector2(width + (10 * this.Scale), (height - textSize.Y) / 2), Theme.Text.U32(), label);
+        draw.AddText(origin + new Vector2(width + (10 * this.Scale), (height - textSize.Y) / 2), Theme.Text.U32(), shown);
 
         if (clicked)
             set(!value);
@@ -180,7 +183,7 @@ internal sealed class Widgets(App app)
             set(Math.Clamp(value, min, max));
         ImGui.SameLine();
         ImGui.AlignTextToFramePadding();
-        ImGui.Text(label);
+        ImGui.Text(Language.Of(label));
         if (help is not null)
             this.Tooltip(help);
         if (unit.Length > 0)
@@ -194,14 +197,14 @@ internal sealed class Widgets(App app)
         where T : struct, Enum
     {
         ImGui.SetNextItemWidth(width);
-        using var combo = ImRaii.Combo(id, name(value));
+        using var combo = ImRaii.Combo(id, Language.Of(name(value)));
         if (!combo)
             return;
 
         using var padding = ImRaii.PushStyle(ImGuiStyleVar.ItemSpacing, this.S(8, 6));
         foreach (var option in Enum.GetValues<T>())
         {
-            if (ImGui.Selectable(name(option), EqualityComparer<T>.Default.Equals(option, value)))
+            if (ImGui.Selectable(Language.Of(name(option)), EqualityComparer<T>.Default.Equals(option, value)))
                 set(option);
         }
     }
@@ -234,7 +237,7 @@ internal sealed class Widgets(App app)
             Text(icon.ToIconString(), Theme.Faint);
         }
 
-        foreach (var (text, color) in new[] { (title, Theme.Text), (hint, Theme.Muted) })
+        foreach (var (text, color) in new[] { (Language.Of(title), Theme.Text), (Language.Of(hint), Theme.Muted) })
         {
             ImGui.SetCursorPosX(start.X + Math.Max(0, (region.X - ImGui.CalcTextSize(text).X) / 2));
             Text(text, color);

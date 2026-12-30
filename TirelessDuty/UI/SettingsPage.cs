@@ -6,6 +6,7 @@ using TirelessDuty.Core;
 using TirelessDuty.Crucible;
 using TirelessDuty.Driving;
 using TirelessDuty.Plugins;
+using TirelessDuty.Game;
 
 namespace TirelessDuty.UI;
 
@@ -100,10 +101,10 @@ internal sealed class SettingsPage(App app, Widgets ui)
     {
         var chosen = this.Config.WallToWallJobs;
         ImGui.SetNextItemWidth(ComboWidth * app.Scale);
-        using var combo = ImRaii.Combo("##jobs", chosen.Count == 0 ? "With any job" : string.Join(", ", chosen.Select(HistoryPage.JobName)), ImGuiComboFlags.HeightLarge);
+        using var combo = ImRaii.Combo("##jobs", Language.Of(chosen.Count == 0 ? "With any job" : string.Join(", ", chosen.Select(HistoryPage.JobName))), ImGuiComboFlags.HeightLarge);
         if (!combo)
             return;
-        if (ImGui.Selectable("With any job", chosen.Count == 0, ImGuiSelectableFlags.DontClosePopups))
+        if (ImGui.Selectable(Language.Of("With any job"), chosen.Count == 0, ImGuiSelectableFlags.DontClosePopups))
         {
             chosen.Clear();
             app.ConfigChanged();
@@ -112,7 +113,7 @@ internal sealed class SettingsPage(App app, Widgets ui)
         foreach (var job in JobGroups.Jobs)
         {
             var on = chosen.Contains(job);
-            if (!ImGui.Checkbox(HistoryPage.JobName(job), ref on))
+            if (!ImGui.Checkbox(Language.Of(HistoryPage.JobName(job)), ref on))
                 continue;
             if (on)
                 chosen.Add(job);
@@ -263,7 +264,7 @@ internal sealed class SettingsPage(App app, Widgets ui)
             foreach (var name in this.Config.KnownScions)
             {
                 var on = this.Config.TrustMembers.Contains(name);
-                if (!ImGui.Checkbox(name, ref on))
+                if (!ImGui.Checkbox(Language.Of(name), ref on))
                     continue;
                 if (on)
                     this.Config.TrustMembers.Add(name);
@@ -274,7 +275,7 @@ internal sealed class SettingsPage(App app, Widgets ui)
 
             if (ui.Button("scions", FontAwesomeIcon.Sync, this.Config.KnownScions.Count == 0 ? "Read who there is" : "Read again", enabled: !app.Session.IsRunning) &&
                 app.Session.ReadScions() is { } problem)
-                Svc.Chat.PrintError(problem, "Tireless Duty");
+                Chat.Complain(problem);
             ui.Tooltip("Opens the game's Trust window for a moment.");
         }
 
@@ -334,7 +335,7 @@ internal sealed class SettingsPage(App app, Widgets ui)
     private void Input(string label, string value, Action<string> set)
     {
         ImGui.SetNextItemWidth(ComboWidth * app.Scale);
-        if (ImGui.InputText(label, ref value, 100))
+        if (ImGui.InputText(Language.Of(label), ref value, 100))
             set(value.Trim());
         if (ImGui.IsItemDeactivatedAfterEdit())
             app.ConfigChanged();
@@ -375,7 +376,7 @@ internal sealed class SettingsPage(App app, Widgets ui)
 
         ImGui.Dummy(ui.S(0, 4));
         ImGui.SetNextItemWidth(200 * app.Scale);
-        ImGui.InputTextWithHint("##name", "Name of a new profile", ref this.profileName, 40);
+        ImGui.InputTextWithHint("##name", Language.Of("Name of a new profile"), ref this.profileName, 40);
         var hasName = this.profileName.Trim().Length > 0 && !app.Session.IsRunning;
         ImGui.SameLine();
         if (ui.Button("copy", FontAwesomeIcon.Copy, "Copy the one in use", enabled: hasName))
@@ -403,7 +404,7 @@ internal sealed class SettingsPage(App app, Widgets ui)
         Widgets.Wrapped("In Discord, open the settings of the channel, then Integrations, Webhooks, New Webhook, Copy Webhook URL. Whoever has this link can write in the channel, so keep it to yourself.", Theme.Muted);
         var address = this.Config.Webhook;
         ImGui.SetNextItemWidth(ComboWidth * app.Scale);
-        if (ImGui.InputTextWithHint("##webhook", "Link of the webhook", ref address, 300, ImGuiInputTextFlags.Password))
+        if (ImGui.InputTextWithHint("##webhook", Language.Of("Link of the webhook"), ref address, 300, ImGuiInputTextFlags.Password))
         {
             this.Config.Webhook = address.Trim();
             this.messageResult = null;
@@ -429,9 +430,24 @@ internal sealed class SettingsPage(App app, Widgets ui)
 
     private async Task TryMessage() => this.messageResult = await app.Messenger.SendAsync(this.Config.Webhook, "This is a test. Messages from Tireless Duty arrive here.") ?? "Sent. Have a look at the channel.";
 
+    private void DrawLanguage()
+    {
+        ImGui.SetNextItemWidth(ComboWidth * app.Scale);
+        using var combo = ImRaii.Combo(Language.Of("Language"), Language.Of(Language.All.FirstOrDefault(x => x.Code == this.Config.Language).Name ?? this.Config.Language));
+        foreach (var (code, name) in combo ? Language.All : [])
+        {
+            if (!ImGui.Selectable(Language.Of(name), code == this.Config.Language))
+                continue;
+            this.Config.Language = code;
+            app.ConfigChanged();
+            app.UseLanguage();
+        }
+    }
+
     private void DrawDisplay()
     {
         this.Toggle("Open Tireless Duty when you log in", this.Config.OpenAtLogin, x => this.Config.OpenAtLogin = x);
+        this.DrawLanguage();
         ui.SectionTitle("Small window");
         this.Toggle("Show it", this.Config.ShowOverlay, x => this.Config.ShowOverlay = x);
         this.Toggle("Only while something is running", this.Config.OverlayOnlyWhenRunning, x => this.Config.OverlayOnlyWhenRunning = x);

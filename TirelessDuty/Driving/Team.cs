@@ -264,7 +264,7 @@ internal sealed class Team(Configuration config) : IDisposable
         {
             this.next = null;
             if (session.Join(wanted) is { } problem)
-                Svc.Chat.PrintError($"This character can't come along: {problem}", "Tireless Duty");
+                Chat.Complain($"This character can't come along: {problem}");
         }
 
         this.AcceptInvitation(open.Other);

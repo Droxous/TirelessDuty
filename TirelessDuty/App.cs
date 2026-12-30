@@ -5,6 +5,7 @@ using TirelessDuty.Core;
 using TirelessDuty.Driving;
 using TirelessDuty.Game;
 using TirelessDuty.Plugins;
+using TirelessDuty.UI;
 
 namespace TirelessDuty;
 
@@ -23,6 +24,8 @@ internal sealed class App : IDisposable
         this.BossMod = new BossMod();
         this.Rotation = new Rotation(this.Config);
         this.Profiles = new Profiles(this.Config);
+        this.UseLanguage();
+        Svc.PluginInterface.LanguageChanged += this.OnLanguageChanged;
         this.History = new RunHistory(Path.Combine(Svc.PluginInterface.GetPluginConfigDirectory(), "runs.jsonl"));
         this.Messenger = new Messenger(this.Config);
         this.Session = new Session(this.Config, this.Catalog, this.Paths, this.Navigation, this.BossMod, this.Rotation, this.History, this.Messenger, this.Learned);
@@ -88,6 +91,10 @@ internal sealed class App : IDisposable
         this.endpoints.Refresh();
     }
 
+    public void UseLanguage() => Language.Use(this.Config.Language);
+
+    private void OnLanguageChanged(string code) => this.UseLanguage();
+
     /// <summary>Switches to another profile. Returns why it can't, or null.</summary>
     public string? UseProfile(string name)
     {
@@ -107,13 +114,13 @@ internal sealed class App : IDisposable
     public void StartPlan()
     {
         if (this.Session.Start(this.Config.Plan, this.Config.Rules) is { } problem)
-            Svc.Chat.PrintError(problem, "Tireless Duty");
+            Chat.Complain(problem);
     }
 
     public void StartHere(int? step = null, DutyPath? path = null)
     {
         if (this.Session.StartHere(step, path) is { } problem)
-            Svc.Chat.PrintError(problem, "Tireless Duty");
+            Chat.Complain(problem);
     }
 
     /// <summary>Puts every roulette that still has a bonus and can be queued for on the list. Returns how many.</summary>
@@ -150,7 +157,7 @@ internal sealed class App : IDisposable
             catch (Exception e) when (e is IOException or UnauthorizedAccessException)
             {
                 Svc.Log.Error(e, "The path can't be saved");
-                Svc.Chat.PrintError($"The path can't be saved: {e.Message}", "Tireless Duty");
+                Chat.Complain($"The path can't be saved: {e.Message}");
                 return;
             }
         }
@@ -161,6 +168,7 @@ internal sealed class App : IDisposable
     public void Dispose()
     {
         Svc.PluginInterface.ActivePluginsChanged -= this.OnPluginsChanged;
+        Svc.PluginInterface.LanguageChanged -= this.OnLanguageChanged;
         Svc.ClientState.Login -= this.OnLogin;
         Svc.Framework.Update -= this.OnUpdate;
         Rendering.Hide(false);
@@ -201,9 +209,9 @@ internal sealed class App : IDisposable
         if (this.Session.IsRunning || !this.Config.ProfileOf.TryGetValue(Svc.PlayerState.ContentId, out var name) || name == this.Config.Profile)
             return;
         if (this.UseProfile(name) is { } problem)
-            Svc.Chat.PrintError(problem, "Tireless Duty");
+            Chat.Complain(problem);
         else
-            Svc.Chat.Print($"Using the profile {name}.", "Tireless Duty");
+            Chat.Say($"Using the profile {name}.");
     }
 
     private void OnPluginsChanged(IActivePluginsChangedEventArgs args)

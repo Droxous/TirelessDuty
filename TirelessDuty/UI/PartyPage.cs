@@ -122,7 +122,7 @@ internal sealed class PartyPage
     private void DrawWords(string id, string hint, string value, Func<string, PartyWish> change)
     {
         ImGui.SetNextItemWidth(-1);
-        if (ImGui.InputTextWithHint(id, hint, ref value, 200))
+        if (ImGui.InputTextWithHint(id, Language.Of(hint), ref value, 200))
             this.Change(change(value));
         this.ui.Tooltip(hint);
     }
@@ -195,10 +195,10 @@ internal sealed class PartyPage
         if (!table)
             return;
         ImGui.TableSetupScrollFreeze(0, 1);
-        ImGui.TableSetupColumn("Players");
-        ImGui.TableSetupColumn("Leader and comment", ImGuiTableColumnFlags.WidthStretch);
-        ImGui.TableSetupColumn("Rules");
-        ImGui.TableSetupColumn("Left");
+        ImGui.TableSetupColumn(Language.Of("Players"));
+        ImGui.TableSetupColumn(Language.Of("Leader and comment"), ImGuiTableColumnFlags.WidthStretch);
+        ImGui.TableSetupColumn(Language.Of("Rules"));
+        ImGui.TableSetupColumn(Language.Of("Left"));
         ImGui.TableSetupColumn("##join");
         ImGui.TableHeadersRow();
         foreach (var (party, reason) in this.shown)

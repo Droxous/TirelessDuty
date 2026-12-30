@@ -1,4 +1,5 @@
 using Dalamud.Plugin.Ipc;
+using TirelessDuty.Game;
 
 namespace TirelessDuty.Plugins;
 
@@ -49,7 +50,7 @@ internal sealed class Rotation(Configuration config) : IDisposable
         this.used = this.Choice;
         if (this.used == RotationChoice.WrathCombo && !this.StartWrath())
         {
-            Svc.Chat.PrintError("Wrath Combo didn't let Tireless Duty fight. Look at its own settings.", "Tireless Duty");
+            Chat.Complain("Wrath Combo didn't let Tireless Duty fight. Look at its own settings.");
             this.used = RotationChoice.None;
         }
 

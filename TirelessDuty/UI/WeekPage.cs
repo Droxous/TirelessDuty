@@ -30,7 +30,7 @@ internal sealed class WeekPage(App app, Widgets ui)
 
         ui.SectionTitle("Today");
         if (this.Row("roulettes", "Roulettes with a bonus", this.seen.Roulettes - this.seen.Bonuses, this.seen.Roulettes, this.seen.Bonuses > 0 ? "Put them on the list" : null) && app.AddDailyRoulettes() == 0)
-            Svc.Chat.Print("They are on the list already.", "Tireless Duty");
+            Chat.Say("They are on the list already.");
         this.Row("tribes", "Tribal quests", Week.TribalQuestsEach - this.seen.Tribes, Week.TribalQuestsEach);
 
         ui.SectionTitle("This week");
@@ -64,7 +64,7 @@ internal sealed class WeekPage(App app, Widgets ui)
         using var table = ImRaii.Table("wonders", 3, ImGuiTableFlags.RowBg | ImGuiTableFlags.SizingFixedFit);
         if (!table)
             return;
-        ImGui.TableSetupColumn("name", ImGuiTableColumnFlags.WidthStretch);
+        ImGui.TableSetupColumn(Language.Of("name"), ImGuiTableColumnFlags.WidthStretch);
         foreach (var (index, task) in this.seen!.Wonders.Index())
         {
             using var id = ImRaii.PushId(index);

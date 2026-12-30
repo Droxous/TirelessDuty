@@ -208,6 +208,10 @@ public sealed class Configuration : IPluginConfiguration
     /// <summary>Deaths after which a duty without other players is given up.</summary>
     public int MostDeaths { get; set; } = 5;
 
+    /// <summary>Empty is the language of Dalamud.</summary>
+    [Shared]
+    public string Language { get; set; } = "";
+
     /// <summary>Asks the Duty Finder for several duties of the list at once.</summary>
     public bool QueueTogether { get; set; } = true;
 
