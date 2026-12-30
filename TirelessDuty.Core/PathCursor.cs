@@ -27,6 +27,25 @@ public sealed class PathCursor(DutyPath path, RunStyle style)
 
     public bool IsDone => this.Index >= path.Steps.Count;
 
+    /// <summary>For the player: the steps of this run only, without notes and what is for other runs.</summary>
+    public (int Number, int Count) Progress
+    {
+        get
+        {
+            var (number, count) = (0, 0);
+            for (var i = 0; i < path.Steps.Count; i++)
+            {
+                if (!this.Counts(path.Steps[i]))
+                    continue;
+                count++;
+                if (i <= this.Index)
+                    number++;
+            }
+
+            return (Math.Max(number, Math.Min(count, 1)), count);
+        }
+    }
+
     /// <summary>The step to do now. Goes past the ones that don't count for this run. Null at the end.</summary>
     public PathStep? Arrive(IPathWorld world)
     {

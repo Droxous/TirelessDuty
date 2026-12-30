@@ -217,7 +217,7 @@ internal sealed class CrucibleDriver : IDriver
         this.IdleWhile(now, state == RunnerState.Done && !Player.InCombat, "The path is over, but the board isn't done.");
         this.Status = Player.InCombat ? "Fighting" :
             state == RunnerState.Done ? "At the end of the path" :
-            $"Step {along.Index + 1} of {this.path!.Steps.Count}{(along.Step?.Note is { Length: > 0 } note ? $": {note}" : "")}";
+            $"Step {along.Progress.Number} of {along.Progress.Count}{(along.Step?.Note is { Length: > 0 } note ? $": {note}" : "")}";
     }
 
     private void Fight(DateTime now)

@@ -14,6 +14,9 @@ public interface IPathActions
 {
     WalkState WalkTo(Vector3 point, float within);
 
+    /// <summary>Whether it stands because the way is still being looked for, or a gate has to open first.</summary>
+    bool IsSearching { get; }
+
     void StopWalking();
 
     /// <summary>Walks up to the closest of these objects and uses it. Returns false when none can be used.</summary>
@@ -160,6 +163,8 @@ public sealed class PathRunner(PathCursor cursor, IPathPace? pace = null, PathNo
     private int? begun;
 
     public int Index => cursor.Index;
+
+    public (int Number, int Count) Progress => cursor.Progress;
 
     public PathStep? Step { get; private set; }
 
@@ -388,7 +393,7 @@ public sealed class PathRunner(PathCursor cursor, IPathPace? pace = null, PathNo
             return RunnerState.Running;
 
         var state = actions.WalkTo(at, this.detours.GetValueOrDefault(cursor.Index) == Detour.Near ? Near : step.Kind is StepKind.Interact or StepKind.Treasure ? 2 : Close);
-        if (state == WalkState.Walking && this.StandsStill(now, world.Position))
+        if (state == WalkState.Walking && this.StandsStill(now, world.Position, actions.IsSearching))
         {
             actions.StopWalking();
             state = WalkState.Failed;
@@ -409,8 +414,15 @@ public sealed class PathRunner(PathCursor cursor, IPathPace? pace = null, PathNo
         }
     }
 
-    private bool StandsStill(DateTime now, Vector3 position)
+    private bool StandsStill(DateTime now, Vector3 position, bool isSearching)
     {
+        // The navigation has its own limits for that, and tells why there is no way.
+        if (isSearching)
+        {
+            this.stoodAt = null;
+            return false;
+        }
+
         if (this.stoodAt is { } before && Vector3.Distance(before, position) < Stand)
             return cursor.Style.StandsStill > TimeSpan.Zero && now - this.stoodSince >= cursor.Style.StandsStill && this.Forget();
         (this.stoodAt, this.stoodSince) = (position, now);

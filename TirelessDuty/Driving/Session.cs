@@ -162,6 +162,7 @@ internal sealed class Session : IDisposable
 
     /// <summary>The path of this run ended in nowhere, even if the player finished the duty then.</summary>
     private bool pathFailed;
+    private string? lastNews;
 
     /// <summary>The player was in the duty already, so it isn't left just to try it again.</summary>
     private bool startedInside;
@@ -1086,6 +1087,12 @@ internal sealed class Session : IDisposable
         this.driver!.Update();
         this.bossMod.SetMoving(this.driver is LessonDriver lesson ? lesson.IsDodging && !this.navigation.IsWalking : Player.InCombat && this.Drive != DriveMode.HandsOff && !this.navigation.IsWalking);
         this.Status = this.driver.Status;
+        if (this.navigation.TakeNews() is { } news && news != this.lastNews)
+        {
+            this.lastNews = news;
+            this.Write($"No way yet: {news}");
+        }
+
         if (this.driver.Problem is not { } problem)
             return;
 
@@ -1162,6 +1169,7 @@ internal sealed class Session : IDisposable
         this.Write($"Entered {duty.Name}");
         this.rotation.Start(duty.Kind == DutyKind.Lesson);
         this.bossMod.Start(Player.Role, this.config);
+        this.lastNews = null;
         this.enteredAt = DateTime.UtcNow;
         this.waited = this.queuedAt == default ? 0 : (int)(this.enteredAt - this.queuedAt).TotalSeconds;
         this.queuedAt = default;

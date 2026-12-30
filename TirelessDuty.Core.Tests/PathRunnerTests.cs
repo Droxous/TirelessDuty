@@ -134,6 +134,36 @@ public class PathRunnerTests
     }
 
     [Fact]
+    public void WaitsWhileTheNavigationLooksForAWay()
+    {
+        // The Stone Vigil: the navigation waits 12 seconds for a gate, and was stopped after 10.
+        this.world.Walks = WalkState.Walking;
+        this.world.IsSearching = true;
+        var runner = Run(Synced with { StandsStill = TimeSpan.FromSeconds(10) }, Move(1));
+        this.world.Play(runner, 60);
+        Assert.DoesNotContain("stop", this.world.Log);
+        this.world.IsSearching = false;
+        this.world.Play(runner, 9);
+        Assert.DoesNotContain("stop", this.world.Log);
+        this.world.Play(runner, 2);
+        Assert.Contains("stop", this.world.Log);
+    }
+
+    [Fact]
+    public void CountsOnlyTheStepsOfThisRun()
+    {
+        var other = Move(9) with { Scope = StepScope.Unsynced };
+        var runner = Run(Do(StepKind.Note), other, other, Move(1), Do(StepKind.Note), other, Move(2));
+        Assert.Equal((1, 2), runner.Progress);
+        this.world.Walks = WalkState.Walking;
+        this.world.Play(runner, 0.5);
+        Assert.Equal((1, 2), runner.Progress);
+        this.world.Walks = null;
+        this.world.Play(runner, 5);
+        Assert.Equal((2, 2), runner.Progress);
+    }
+
+    [Fact]
     public void OpensTheCoffersOfABoss()
     {
         this.world.InCombat = this.world.InBossFight = true;

@@ -69,7 +69,7 @@ internal sealed class PathDriver(PathRunner runner, DutyPath path, World world, 
         this.endedAt = state != RunnerState.Done || Player.InCombat ? null : this.endedAt ?? DateTime.UtcNow;
         this.Status = state == RunnerState.Done ? "At the end of the path" :
             resting ?? (!mayWalk ? "Waiting for the party" :
-            $"Step {runner.Index + 1} of {path.Steps.Count}: {Describe(runner.Step)}");
+            $"Step {runner.Progress.Number} of {runner.Progress.Count}: {Describe(runner.Step)}");
     }
 
     public void Skip() => runner.Skip(character);

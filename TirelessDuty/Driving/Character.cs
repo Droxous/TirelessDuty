@@ -31,6 +31,8 @@ internal sealed partial class Character(Navigation navigation, BossMod bossMod, 
 
     public WalkState WalkTo(Vector3 point, float within) => navigation.WalkTo(point, within);
 
+    public bool IsSearching => navigation.IsSearching;
+
     public void StopWalking() => navigation.Stop();
 
     public bool Interact(IReadOnlyList<uint> baseIds)
