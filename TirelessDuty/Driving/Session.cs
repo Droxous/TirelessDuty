@@ -57,6 +57,8 @@ internal sealed class Session : IDisposable
 
     private static readonly TimeSpan StartLimit = TimeSpan.FromSeconds(90);
     private static readonly TimeSpan LeaveLimit = TimeSpan.FromMinutes(2);
+    private static readonly TimeSpan DangerLimit = TimeSpan.FromSeconds(10);
+    private static readonly TimeSpan RecoveryLimit = TimeSpan.FromSeconds(120);
     private static readonly TimeSpan RollLimit = TimeSpan.FromSeconds(60);
     private static readonly TimeSpan LootArrives = TimeSpan.FromSeconds(4);
 
@@ -71,6 +73,7 @@ internal sealed class Session : IDisposable
     private readonly Rotation rotation;
     private readonly RunHistory history;
     private readonly Messenger messenger;
+    private readonly Learned learned;
     private readonly LazyLoot lazyLoot = new();
     private readonly DutyFinder finder = new();
     private readonly World world;
@@ -141,10 +144,26 @@ internal sealed class Session : IDisposable
     private string? endReason;
     private PathRecorder? learning;
 
-    public Session(Configuration config, Catalog catalog, PathLibrary paths, Navigation navigation, BossMod bossMod, Rotation rotation, RunHistory history, Messenger messenger)
+    /// <summary>The path in use and what is known about it, or null when it isn't one of the library.</summary>
+    private (string Id, PathNotes Notes, PathRunner Runner)? noted;
+
+    /// <summary>Whom the character fought last.</summary>
+    private (uint Id, string Name) opponent;
+    private int deathsKnown;
+    private bool isExplained = true;
+
+    /// <summary>What a defeat asks for before it goes on, or none of it.</summary>
+    private Care recovery;
+    private DateTime recoverySince;
+    private Routine? eating;
+    private DateTime? dangerSince;
+    private Dictionary<uint, int> bagsBefore = [];
+
+    public Session(Configuration config, Catalog catalog, PathLibrary paths, Navigation navigation, BossMod bossMod, Rotation rotation, RunHistory history, Messenger messenger, Learned learned)
     {
         this.config = config;
         this.messenger = messenger;
+        this.learned = learned;
         this.history = history;
         this.catalog = catalog;
         this.paths = paths;
@@ -196,6 +215,15 @@ internal sealed class Session : IDisposable
     public Team Team { get; }
 
     public LogBook Log { get; } = new();
+
+    /// <summary>How far the runs came since the last start, at best.</summary>
+    public Milestones Reached { get; private set; }
+
+    /// <summary>Since the last start.</summary>
+    public int TimesStuck { get; private set; }
+
+    /// <summary>Since the last start.</summary>
+    public int Defeats { get; private set; }
 
     /// <summary>When it was started the last time, by the clock of the log.</summary>
     public DateTime StartedAt { get; private set; }
@@ -466,6 +494,8 @@ internal sealed class Session : IDisposable
         this.endReason = null;
         this.ownFavorites = this.config.Crucible.List;
         this.wasTold = false;
+        this.Reached = Milestones.None;
+        this.TimesStuck = this.Defeats = 0;
         this.StartedAt = DateTime.Now;
         this.Write("Started");
         this.turnsCamera = this.config.TurnCamera;
@@ -764,6 +794,7 @@ internal sealed class Session : IDisposable
         switch (this.queue.Outcome)
         {
             case QueueOutcome.Entered:
+                this.Reached |= Milestones.Queued;
                 this.finder.Finish();
                 this.EndEntering();
                 if (this.options.OnlyQueue)
@@ -842,6 +873,9 @@ internal sealed class Session : IDisposable
         this.RollLoot();
         this.bossMod.UpdatePositional();
         this.Observe();
+        this.Watch();
+        if (this.Recovers() || this.AvoidsDanger())
+            return;
         this.driver!.Update();
         this.bossMod.SetMoving(Player.InCombat && this.Drive != DriveMode.HandsOff && !this.navigation.IsWalking);
         this.Status = this.driver.Status;
@@ -856,8 +890,21 @@ internal sealed class Session : IDisposable
             return;
         }
 
-        this.Stop($"Stopped: {problem} {this.navigation.DescribeFailure()}".TrimEnd());
+        var why = $"{problem} {this.navigation.DescribeFailure()}".TrimEnd();
+        // The next try can go another way now.
+        if (this.CanTryAnotherWay() && EventFramework.CanLeaveCurrentContent())
+        {
+            this.lastProblem = why;
+            this.Go(Stage.Leaving);
+            return;
+        }
+
+        this.Stop($"Stopped: {why}");
     }
+
+    /// <summary>The same path gets a second chance with what was learned. After that there has to be another one.</summary>
+    private bool CanTryAnotherWay() => this.noted is { } way && this.options is { Leave: true, Bare: false } &&
+        (way.Notes.Failures == 0 || this.paths.HasOther(this.Duty!.TerritoryId, way.Id));
 
     /// <summary>The ring closes again after a defeat. Nobody tells that it is open in a duty that was joined late.</summary>
     private bool IsOpen()
@@ -893,8 +940,15 @@ internal sealed class Session : IDisposable
         this.Duty = duty;
         this.mode = this.entry!.Mode;
         this.world.Route = this.entry.Route;
+        this.Reached |= Milestones.Entered;
         this.deaths = 0;
         this.wasDead = false;
+        this.opponent = default;
+        this.deathsKnown = this.bossMod.DeathCount;
+        // Someone who lost here before eats first.
+        this.recovery = this.config.LearnFromDefeats ? this.learned.Memory.CareIn(duty.Id) & Care.Eat : Care.None;
+        this.recoverySince = default;
+        this.bagsBefore = Bags.Counts();
         this.Write($"Entered {duty.Name}");
         this.rotation.Start();
         this.bossMod.Start(Player.Role, this.config);
@@ -915,7 +969,9 @@ internal sealed class Session : IDisposable
         else if (this.options.IsMember)
             this.Drive = DriveMode.Follow;
         this.Team.Lead(duty.TerritoryId, this.Drive == DriveMode.Path && duty.Kind != DutyKind.Crucible ? path?.Path : null);
-        var style = new RunStyle(this.mode == EntryMode.Unrestricted, this.PullsWallToWall(), this.options.Loot)
+        var notes = path is { File.Length: > 0 } && !isTeam && this.config.RepairPaths ? this.learned.Memory.PathNotes(path.Id) : null;
+        var isRisky = notes?.IsDangerous == true || this.config.LearnFromDefeats && this.learned.Memory.CareIn(duty.Id).HasFlag(Care.SmallPulls);
+        var style = new RunStyle(this.mode == EntryMode.Unrestricted, !isRisky && this.PullsWallToWall(), this.options.Loot)
         {
             OnlyBossLoot = this.config.OnlyBossLoot,
             LootWithin = this.config.LootWithin,
@@ -930,7 +986,8 @@ internal sealed class Session : IDisposable
                     () => this.completed = true);
                 break;
             case DriveMode.Path:
-                var runner = new PathRunner(new PathCursor(path!.Path, style), isTeam ? this.Team.Pace() : null);
+                var runner = new PathRunner(new PathCursor(path!.Path, style), isTeam ? this.Team.Pace() : null, notes);
+                this.noted = notes is null ? null : (path.Id, notes, runner);
                 if (this.firstStep is { } first)
                     runner.StartAt(first);
                 else if (Svc.DutyState.IsDutyStarted)
@@ -1008,11 +1065,16 @@ internal sealed class Session : IDisposable
         {
             this.wasDead = true;
             this.deaths++;
+            this.Defeats++;
+            this.eating?.Dispose();
+            this.eating = null;
             this.deadSince = DateTime.UtcNow;
             this.navigation.Stop();
-            this.Write("Defeated", true);
+            this.Write(this.opponent.Name.Length > 0 ? $"Defeated by {this.opponent.Name}" : "Defeated", true);
+            this.isExplained = false;
         }
 
+        this.ExplainDefeat();
         // The path has to know where it happened.
         if (this.Drive == DriveMode.Path)
             this.driver!.Update();
@@ -1039,6 +1101,96 @@ internal sealed class Session : IDisposable
         return true;
     }
 
+    /// <summary>Remembers who won. Tireless Boss takes a moment to say why.</summary>
+    private void ExplainDefeat()
+    {
+        if (this.isExplained || this.Duty is not { } duty)
+            return;
+        var reason = this.bossMod.DeathCount != this.deathsKnown ? this.bossMod.LastDeath : "";
+        if (reason.Length == 0 && DateTime.UtcNow - this.deadSince < TimeSpan.FromSeconds(1.5))
+            return;
+        this.isExplained = true;
+        this.deathsKnown = this.bossMod.DeathCount;
+        if (reason.Length > 0)
+            this.Write(reason, true);
+        if (this.opponent.Id == 0)
+            return;
+        this.learned.Memory.Defeated(duty.Id, this.opponent.Id, this.opponent.Name, reason, DateTime.UtcNow);
+        this.learned.Save();
+        if (!this.config.LearnFromDefeats)
+            return;
+        this.recovery = this.learned.Memory.CareIn(duty.Id);
+        this.recoverySince = default;
+    }
+
+    /// <summary>Notes how far it came, and whom it fights.</summary>
+    private void Watch()
+    {
+        if (this.navigation.IsWalking)
+            this.Reached |= Milestones.Walked;
+        if (!Player.InCombat)
+            return;
+        this.Reached |= Milestones.Fought;
+        if (this.world.InBossFight)
+            this.Reached |= Milestones.FoughtBoss;
+        if (World.Opponent() is { } enemy)
+            this.opponent = (enemy.BaseId, enemy.Name.TextValue);
+    }
+
+    /// <summary>After a defeat: eats, and waits for the strong actions. Returns true while it does.</summary>
+    private bool Recovers()
+    {
+        if (this.recovery == Care.None || Player.InCombat || !Player.IsReady && this.eating is null)
+            return false;
+        if (this.recoverySince == default)
+        {
+            this.recoverySince = DateTime.UtcNow;
+            var eat = this.ChoreBook[ChoreKind.Eat];
+            if (this.recovery.HasFlag(Care.Eat) && eat.FindProblem() is null && eat.IsNeeded())
+                this.eating = new Routine(eat.Run());
+        }
+
+        if (this.eating is { } meal)
+        {
+            this.navigation.Stop();
+            this.Status = "Eating before the next try";
+            if (!meal.Update(this.Clock))
+                return true;
+            this.eating = null;
+        }
+
+        // Strangers don't wait.
+        var left = this.mode == EntryMode.Matched ? 0 : Cooldowns.SecondsLeft();
+        if (left <= 0 || DateTime.UtcNow - this.recoverySince > RecoveryLimit)
+        {
+            this.recovery = Care.None;
+            return false;
+        }
+
+        this.navigation.Stop();
+        this.Status = $"Waiting until all actions are ready ({left:0} s)";
+        return true;
+    }
+
+    /// <summary>Whether Tireless Boss has to get the character out of something first, now that the fight is over.</summary>
+    private bool AvoidsDanger()
+    {
+        if (Player.InCombat || !Player.IsReady || !this.bossMod.IsInDanger)
+        {
+            this.dangerSince = null;
+            return false;
+        }
+
+        this.dangerSince ??= DateTime.UtcNow;
+        // Something that stays forever must not hold the character forever.
+        if (DateTime.UtcNow - this.dangerSince > DangerLimit)
+            return false;
+        this.navigation.Stop();
+        this.bossMod.SetMoving(this.Drive != DriveMode.HandsOff);
+        this.Status = "Getting out of something dangerous first";
+        return true;
+    }
+
     private void Finish()
     {
         if (Player.IsLoading)
@@ -1050,6 +1202,8 @@ internal sealed class Session : IDisposable
         }
 
         this.RollLoot();
+        if (this.AvoidsDanger())
+            return;
         var waited = DateTime.UtcNow - this.stageSince;
         if (this.options.Loot && Player.IsReady && waited < TimeSpan.FromSeconds(40) && this.character.OpenLastCoffers())
         {
@@ -1112,6 +1266,7 @@ internal sealed class Session : IDisposable
     private void RunDone()
     {
         this.SaveLearned();
+        this.Reached |= Milestones.Finished | Milestones.Left;
         this.Remember(true);
         this.plan!.Finish(true);
         this.runsWithTeam++;
@@ -1140,6 +1295,7 @@ internal sealed class Session : IDisposable
 
     private void Remember(bool success)
     {
+        this.RememberPlace(success);
         if (!this.config.KeepHistory || this.Duty is not { } duty)
             return;
         try
@@ -1166,6 +1322,25 @@ internal sealed class Session : IDisposable
         {
             Svc.Log.Error(e, "The run can't be written down");
         }
+    }
+
+    /// <summary>What the next run can use.</summary>
+    private void RememberPlace(bool success)
+    {
+        if (this.Duty is not { } duty)
+            return;
+        var memory = this.learned.Memory;
+        if (success)
+            memory.Won(duty.Id);
+        if (this.noted is { } way && (success || way.Runner.Problem is not null))
+            way.Notes.Finish(success);
+        foreach (var (item, count) in Bags.Counts())
+        {
+            if (count - this.bagsBefore.GetValueOrDefault(item) is > 0 and var more)
+                memory.Found(duty.Id, item, more);
+        }
+
+        this.learned.Save();
     }
 
     private void EndEntering()
@@ -1205,8 +1380,13 @@ internal sealed class Session : IDisposable
         this.runsWithTeam++;
         this.lastProblem = problem;
         this.Write(problem, true);
+        var isTooWeak = this.config.LearnFromDefeats && !this.options.Bare && this.Duty is { } duty && this.learned.Memory.CareIn(duty.Id).HasFlag(Care.WearBetterGear);
         this.EndRun();
-        this.DoChores(this.HasMore() ? ChoreTime.Between : ChoreTime.Never, () => this.Go(Stage.Preparing));
+        var goesOn = this.HasMore();
+        this.DoChores(goesOn ? ChoreTime.Between : ChoreTime.Never, () => this.Go(Stage.Preparing));
+        // Something better may have dropped in the meantime.
+        if (goesOn && isTooWeak && this.chores.All(x => x is not GearChore))
+            this.chores = new Queue<Chore>(this.chores.Prepend(this.ChoreBook[ChoreKind.Gear]));
     }
 
     private void Observe() => this.learning?.Observe(this.Look());
@@ -1252,6 +1432,12 @@ internal sealed class Session : IDisposable
         this.bossMod.Stop();
         this.character.Shoot(false);
         this.character.WalkForward(false);
+        this.TimesStuck += this.noted?.Runner.TimesStuck ?? 0;
+        this.noted = null;
+        this.eating?.Dispose();
+        this.eating = null;
+        this.recovery = Care.None;
+        this.dangerSince = null;
         this.driver = null;
         this.learning = null;
         // Only for the duty it was asked for.

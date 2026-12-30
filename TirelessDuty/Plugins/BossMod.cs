@@ -4,7 +4,7 @@ using TirelessDuty.Core;
 
 namespace TirelessDuty.Plugins;
 
-/// <summary>Moves during fights with BossMod or BossModReborn, which answer the same calls.</summary>
+/// <summary>Moves during fights with Tireless Boss, BossMod or BossModReborn, which answer the same calls. The first one can do more.</summary>
 internal sealed class BossMod : IDisposable
 {
     private const string Prefix = "BossMod.";
@@ -34,6 +34,10 @@ internal sealed class BossMod : IDisposable
 
     private readonly ICallGateSubscriber<string, bool, bool> disable = Svc.PluginInterface.GetIpcSubscriber<string, bool, bool>(Prefix + "Configuration.DisableModule");
 
+    private readonly ICallGateSubscriber<bool> inDanger = Svc.PluginInterface.GetIpcSubscriber<bool>("TirelessBoss.IsInDanger");
+    private readonly ICallGateSubscriber<int> deaths = Svc.PluginInterface.GetIpcSubscriber<int>("TirelessBoss.GetDeathCount");
+    private readonly ICallGateSubscriber<string> lastDeath = Svc.PluginInterface.GetIpcSubscriber<string>("TirelessBoss.GetLastDeath");
+
     private readonly Dictionary<uint, bool> modules = [];
     private readonly HashSet<string> disabled = [];
     private const string AvariceData = "Avarice.PositionalStatus";
@@ -47,6 +51,18 @@ internal sealed class BossMod : IDisposable
     private bool mayMove;
 
     public bool IsAvailable => this.activate.HasFunction;
+
+    /// <summary>Which one of them it is.</summary>
+    public string Name => !this.IsAvailable ? "" : this.inDanger.HasFunction ? "Tireless Boss" : Ipc.IsLoaded("BossModReborn") ? "BossModReborn" : Ipc.IsLoaded("TirelessBoss") ? "Tireless Boss, but an older version" : "BossMod";
+
+    /// <summary>Whether the character stands somewhere that is about to be hit. Only Tireless Boss knows, also outside of fights.</summary>
+    public bool IsInDanger => this.inDanger.HasFunction && Ipc.Ask(this.inDanger.InvokeFunc, false);
+
+    /// <summary>Goes up with every defeat that Tireless Boss can explain.</summary>
+    public int DeathCount => this.deaths.HasFunction ? Ipc.Ask(this.deaths.InvokeFunc, 0) : 0;
+
+    /// <summary>What went wrong the last time, or empty.</summary>
+    public string LastDeath => this.lastDeath.HasFunction ? Ipc.Ask(this.lastDeath.InvokeFunc, "") : "";
 
     /// <summary>Whether it knows the mechanics of this enemy.</summary>
     public bool Knows(uint baseId)

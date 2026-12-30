@@ -54,6 +54,9 @@ internal static unsafe class Bags
     /// <summary>What there is of an item or a currency, whatever its quality, but without what is worn.</summary>
     public static int Count(uint id) => Read([.. Own, .. Armoury, InventoryType.Currency, InventoryType.Crystals]).Where(x => x.Id == id).Sum(x => x.Quantity);
 
+    /// <summary>How many there are of each item, without currencies.</summary>
+    public static Dictionary<uint, int> Counts() => Read([.. Own, .. Armoury]).GroupBy(x => x.Id).ToDictionary(x => x.Key, x => x.Sum(y => y.Quantity));
+
     public static int CountIn(uint id, bool isHq) => InventoryManager.Instance()->GetInventoryItemCount(id, isHq, false, false);
 
     public static bool IsStillThere(BagItem item)

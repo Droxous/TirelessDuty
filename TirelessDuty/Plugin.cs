@@ -38,6 +38,7 @@ public sealed class Plugin : IDalamudPlugin
         ("chores", "Open the chores"),
         ("paths", "Open the paths"),
         ("history", "Open the history"),
+        ("check", "See whether everything is ready. \"check run\" plays a dungeon to try it out"),
         ("log", "Open the log"),
         ("settings", "Open the settings"),
     ];
@@ -255,6 +256,11 @@ public sealed class Plugin : IDalamudPlugin
                 break;
             case "history":
                 this.main.Open(Page.History);
+                break;
+            case "check":
+                this.main.Open(Page.Check);
+                if (value.Equals("run", StringComparison.OrdinalIgnoreCase) && this.app.CheckUp.Start() is { } unready)
+                    Say(unready);
                 break;
             case "log":
                 this.main.Open(Page.Log);

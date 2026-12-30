@@ -206,6 +206,12 @@ public sealed class Configuration : IPluginConfiguration
     /// <summary>Deaths after which a duty without other players is given up.</summary>
     public int MostDeaths { get; set; } = 5;
 
+    /// <summary>Remembers places without a way, and how to get past them.</summary>
+    public bool RepairPaths { get; set; } = true;
+
+    /// <summary>Changes something after a defeat, and doesn't just try it again.</summary>
+    public bool LearnFromDefeats { get; set; } = true;
+
     public bool LearnPaths { get; set; } = true;
 
     public bool UseAutoDutyPaths { get; set; } = true;

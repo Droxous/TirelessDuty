@@ -35,6 +35,12 @@ internal sealed class FakeWorld : IPathWorld, IPathActions
 
     public WalkState? Walks { get; set; }
 
+    /// <summary>Places without a way, by their first coordinate.</summary>
+    public HashSet<float> Unreachable { get; } = [];
+
+    /// <summary>How far from them the character can get.</summary>
+    public float ReachableFrom { get; set; } = float.MaxValue;
+
     public Action<FakeWorld>? OnInteract { get; set; }
 
     public float Health { get; set; } = 1;
@@ -74,6 +80,8 @@ internal sealed class FakeWorld : IPathWorld, IPathActions
         this.Write($"walk {point.X}");
         if (this.Walks is { } state)
             return state;
+        if (this.Unreachable.Contains(point.X) && within < this.ReachableFrom)
+            return WalkState.Failed;
         this.Position = point;
         return WalkState.Arrived;
     }

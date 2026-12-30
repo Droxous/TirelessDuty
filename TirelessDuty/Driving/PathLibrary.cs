@@ -12,12 +12,14 @@ internal sealed record StoredPath(string File, DutyPath Path, bool IsOwn)
 internal sealed class PathLibrary
 {
     private readonly Configuration config;
+    private readonly Learned learned;
     private volatile IReadOnlyList<StoredPath> all = [];
     private int reading;
 
-    public PathLibrary(Configuration config)
+    public PathLibrary(Configuration config, Learned learned)
     {
         this.config = config;
+        this.learned = learned;
         this.OwnFolder = System.IO.Path.Combine(Svc.PluginInterface.GetPluginConfigDirectory(), "paths");
         Directory.CreateDirectory(this.OwnFolder);
         this.Reload();
@@ -86,10 +88,16 @@ internal sealed class PathLibrary
     public StoredPath? Find(uint territory, uint job = 0) => this.all
         .Where(x => x.Path.TerritoryId == territory && x.Path.IsRunnable && this.IsEnabled(x))
         .OrderByDescending(x => x.Id == this.ChoiceFor(territory, job))
+        // One that ended in nowhere the last times comes after all others.
+        .ThenBy(x => this.config.RepairPaths && this.learned.Memory.Paths.GetValueOrDefault(x.Id)?.IsHopeless == true)
         .ThenByDescending(x => x.IsOwn)
         .ThenBy(x => x.Path.Name.Contains('「') || x.Path.Name.Contains("W2W"))
         .ThenBy(x => x.Path.Name.Length)
         .FirstOrDefault();
+
+    /// <summary>Whether there is another path that may still work.</summary>
+    public bool HasOther(uint territory, string id) => this.all.Any(x => x.Id != id && x.Path.TerritoryId == territory && x.Path.IsRunnable && this.IsEnabled(x) &&
+        this.learned.Memory.Paths.GetValueOrDefault(x.Id)?.IsHopeless != true);
 
     /// <summary>Returns the name of the file.</summary>
     public string Save(DutyPath path)
@@ -119,6 +127,7 @@ internal sealed class PathLibrary
             return;
         File.Delete(path.File);
         this.config.DisabledPaths.Remove(path.Id);
+        this.learned.ForgetPath(path.Id);
         foreach (var (territory, choices) in this.config.PathChoices.ToList())
         {
             foreach (var (job, _) in choices.Where(x => x.Value == path.Id).ToList())
