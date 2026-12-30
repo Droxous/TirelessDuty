@@ -27,6 +27,7 @@ public readonly record struct PlanChoice(PlanEntry? Entry, string Reason);
 public sealed class RunPlan(IReadOnlyList<PlanEntry> entries, StopRules rules, DateTime started)
 {
     private readonly int[] left = [.. entries.Select(x => Math.Max(x.Runs, 1))];
+    private readonly bool[] skipped = new bool[entries.Count];
     private int current;
     private int failuresInARow;
 
@@ -59,7 +60,7 @@ public sealed class RunPlan(IReadOnlyList<PlanEntry> entries, StopRules rules, D
             for (; this.current < entries.Count; this.current++)
             {
                 var entry = entries[this.current];
-                if (this.left[this.current] > 0 && !(entry is { IsRoulette: true, OnlyForBonus: true } && !facts.HasBonus((byte)entry.Id)))
+                if (this.left[this.current] > 0 && !this.skipped[this.current] && !(entry is { IsRoulette: true, OnlyForBonus: true } && !facts.HasBonus((byte)entry.Id)))
                     return new PlanChoice(entry, "");
             }
 
@@ -70,7 +71,16 @@ public sealed class RunPlan(IReadOnlyList<PlanEntry> entries, StopRules rules, D
                 this.left[i] = Math.Max(entries[i].Runs, 1);
         }
 
-        return Stop(this.Completed == 0 ? "Today's bonuses are already earned." : "Everything on the list is done.");
+        return Stop(this.skipped.Contains(true) ? "Nothing on the list is left that works." :
+            this.Completed == 0 ? "Today's bonuses are already earned." : "Everything on the list is done.");
+    }
+
+    /// <summary>The game doesn't let the player in, and asking again won't change that.</summary>
+    public void Skip()
+    {
+        this.Failed++;
+        if (this.current < this.skipped.Length)
+            this.skipped[this.current] = true;
     }
 
     public void Finish(bool success)

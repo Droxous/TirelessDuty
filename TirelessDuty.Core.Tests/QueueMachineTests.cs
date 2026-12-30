@@ -55,6 +55,18 @@ public class QueueMachineTests
     }
 
     [Fact]
+    public void TheLoadingScreenMayTakeAWhileAfterAccepting()
+    {
+        this.Play(ClientQueue.None);
+        this.Play(ClientQueue.Queued);
+        Assert.Single(this.Play(ClientQueue.Ready, 4));
+        this.Play(ClientQueue.None, 20);
+        Assert.Equal(QueueOutcome.Running, this.machine.Outcome);
+        this.Play(ClientQueue.None, 10);
+        Assert.Equal(QueueOutcome.CancelledByPlayer, this.machine.Outcome);
+    }
+
+    [Fact]
     public void TriesAgainWhenTheGameRefuses()
     {
         Assert.Equal(3, this.Play(ClientQueue.None, 200).Count(x => x == QueueCommand.Submit));

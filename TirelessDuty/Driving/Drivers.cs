@@ -1,0 +1,192 @@
+using System.Numerics;
+using Dalamud.Game.ClientState.Objects.Enums;
+using TirelessDuty.Core;
+using TirelessDuty.Game;
+using TirelessDuty.Plugins;
+
+namespace TirelessDuty.Driving;
+
+/// <summary>Plays one duty in one way.</summary>
+internal interface IDriver
+{
+    string Status { get; }
+
+    /// <summary>Why it can't go on, or null.</summary>
+    string? Problem { get; }
+
+    void Update();
+
+    /// <summary>The party starts over after a defeat.</summary>
+    void Restart()
+    {
+    }
+}
+
+/// <summary>Leads along a path.</summary>
+internal sealed class PathDriver(PathRunner runner, int steps, World world, Character character) : IDriver
+{
+    private readonly PartyPacer pacer = new();
+
+    public string Status { get; private set; } = "";
+
+    public string? Problem => runner.Problem;
+
+    public void Update()
+    {
+        var mayWalk = this.pacer.MayWalk(DateTime.UtcNow, Player.Position, Player.Companions());
+        var state = runner.Update(DateTime.UtcNow, world, character, mayWalk);
+        this.Status = state == RunnerState.Done ? "At the end of the path" :
+            !mayWalk ? "Waiting for the party" :
+            $"Step {runner.Index + 1} of {steps}: {Describe(runner.Step)}";
+    }
+
+    private static string Describe(PathStep? step) => step switch
+    {
+        null => "",
+        { Note.Length: > 0 } => step.Note,
+        _ => step.Kind switch
+        {
+            StepKind.Move => "Walking",
+            StepKind.Boss => "Boss",
+            StepKind.Interact => "Using an object",
+            StepKind.Treasure => "Opening a coffer",
+            StepKind.Wait or StepKind.WaitFor => "Waiting",
+            StepKind.KillInRange => "Clearing the way",
+            _ => step.Kind.ToString(),
+        },
+    };
+}
+
+/// <summary>Stays with a party that knows the way.</summary>
+internal sealed class FollowDriver(Navigation navigation, BossMod bossMod, Character character, Configuration config) : IDriver
+{
+    private const float Leash = 25;
+    private const float Vanished = 50;
+
+    private ulong leader;
+    private Vector3? lastSeen;
+    private Vector3? lostAt;
+    private DateTime lostUntil;
+
+    public string Status { get; private set; } = "";
+
+    public string? Problem => null;
+
+    public void Update()
+    {
+        if (!Player.IsReady)
+            return;
+
+        if (Following.Choose(Player.Companions(), this.leader) is not { } companion)
+        {
+            navigation.Stop();
+            this.Status = "Waiting for the party";
+            return;
+        }
+
+        if (companion.Id != this.leader)
+            (this.leader, this.lastSeen, this.lostAt) = (companion.Id, null, null);
+
+        // Whoever leads went through a door that has to be used.
+        if (this.lastSeen is { } before && Vector3.Distance(before, companion.Position) > Vanished && Vector3.Distance(before, Player.Position) < Vanished * 2)
+            (this.lostAt, this.lostUntil) = (before, DateTime.UtcNow.AddSeconds(40));
+        this.lastSeen = companion.Position;
+
+        var distance = Vector3.Distance(companion.Position, Player.Position);
+        if (Player.InCombat && bossMod.IsAvailable && distance < Leash)
+        {
+            navigation.Stop();
+            this.Status = "Fighting";
+            return;
+        }
+
+        if (this.lostAt is { } door && this.UseDoor(door, distance))
+            return;
+
+        if (config.Loot && !Player.InCombat && distance < Leash && character.OpenCoffer())
+        {
+            this.Status = "Opening a coffer";
+            return;
+        }
+
+        this.Status = companion.Role == JobRole.Tank ? "Following the tank" : "Following the party";
+        if (Svc.Objects.Any(x => x.GameObjectId == companion.Id))
+            navigation.Follow(companion.Id, 2, 5);
+        else
+            navigation.WalkTo(companion.Position, 5);
+    }
+
+    public void Restart() => (this.lastSeen, this.lostAt) = (null, null);
+
+    private bool UseDoor(Vector3 door, float distance)
+    {
+        if (distance < Vanished || DateTime.UtcNow > this.lostUntil)
+        {
+            this.lostAt = null;
+            return false;
+        }
+
+        this.Status = "Going after the party";
+        // The question of the door, and not of someone else.
+        if (Vector3.Distance(door, Player.Position) < 8 && GameUi.Answer(true) || navigation.WalkTo(door, 3) == WalkState.Walking)
+            return true;
+        var closest = World.Closest(Svc.Objects.Where(x => x.ObjectKind == ObjectKind.EventObj && x.IsTargetable && Vector3.Distance(x.Position, door) < 12));
+        if (closest is not null)
+            character.Interact([closest.BaseId]);
+        return closest is not null;
+    }
+}
+
+/// <summary>Fights in one room.</summary>
+internal sealed class ArenaDriver(Navigation navigation, Character character, TimeSpan delay) : IDriver
+{
+    private const float Arena = 100;
+    private const float Together = 30;
+
+    private static readonly TimeSpan Longer = TimeSpan.FromSeconds(30);
+
+    private DateTime since = DateTime.UtcNow;
+
+    public string Status { get; private set; } = "";
+
+    public string? Problem => null;
+
+    public void Update()
+    {
+        if (!Player.IsReady)
+            return;
+
+        if (Player.InCombat)
+        {
+            navigation.Stop();
+            this.since = DateTime.UtcNow;
+            this.Status = "Fighting";
+            return;
+        }
+
+        var waited = DateTime.UtcNow - this.since;
+        var companions = Player.Companions();
+        var apart = companions.Any(x => !x.IsAlive || Vector3.Distance(x.Position, Player.Position) > Together);
+        if (waited < delay || apart && waited < delay + Longer)
+        {
+            this.Status = companions.Count > 0 ? "Giving the party time to get ready" : "Getting ready";
+            return;
+        }
+
+        this.Status = character.Engage(Arena) ? "Starting the fight" : "There is nothing to fight here. If this goes on, walk on yourself";
+    }
+
+    public void Restart() => this.since = DateTime.UtcNow;
+}
+
+/// <summary>Only fights, and leaves the way to the player.</summary>
+internal sealed class HandsOffDriver(string reason) : IDriver
+{
+    public string Status => reason;
+
+    public string? Problem => null;
+
+    public void Update()
+    {
+    }
+}

@@ -1,0 +1,126 @@
+using System.Numerics;
+using Dalamud.Bindings.ImGui;
+using Dalamud.Interface;
+using Dalamud.Interface.Utility.Raii;
+using Dalamud.Interface.Windowing;
+
+namespace TirelessDuty.UI;
+
+internal enum Page
+{
+    Run,
+    Duties,
+    Paths,
+    Settings,
+}
+
+/// <summary>Navigation on the left, the selected page on the right.</summary>
+internal sealed class MainWindow : Window
+{
+    private readonly App app;
+    private readonly Widgets ui;
+    private readonly RunPage run;
+    private readonly DutiesPage duties;
+    private readonly PathsPage paths;
+    private readonly SettingsPage settings;
+    private Page page;
+    private IDisposable? theme;
+
+    public MainWindow(App app)
+        : base("Tireless Duty###TirelessDutyMain", ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse)
+    {
+        this.app = app;
+        this.ui = new Widgets(app);
+        this.run = new RunPage(app, this.ui, () => this.page = Page.Duties);
+        this.duties = new DutiesPage(app, this.ui);
+        this.paths = new PathsPage(app, this.ui);
+        this.settings = new SettingsPage(app, this.ui);
+        this.Size = new Vector2(900, 620);
+        this.SizeCondition = ImGuiCond.FirstUseEver;
+        this.SizeConstraints = new WindowSizeConstraints { MinimumSize = new Vector2(760, 480), MaximumSize = new Vector2(float.MaxValue) };
+    }
+
+    public void Open(Page wanted)
+    {
+        this.page = wanted;
+        this.IsOpen = true;
+        this.BringToFront();
+    }
+
+    public override void PreDraw() => this.theme = Theme.Push(this.app.Scale);
+
+    public override void Draw()
+    {
+        using (ImRaii.PushColor(ImGuiCol.ChildBg, Theme.Sidebar))
+        using (ImRaii.PushStyle(ImGuiStyleVar.WindowPadding, this.ui.S(12, 14)))
+        using (var sidebar = ImRaii.Child("sidebar", new Vector2(168 * this.app.Scale, 0), false, ImGuiWindowFlags.AlwaysUseWindowPadding))
+        {
+            if (sidebar)
+                this.DrawSidebar();
+        }
+
+        ImGui.SameLine(0, 0);
+        using var padding = ImRaii.PushStyle(ImGuiStyleVar.WindowPadding, this.ui.S(18, 14));
+        using var content = ImRaii.Child("content", Vector2.Zero, false, ImGuiWindowFlags.AlwaysUseWindowPadding);
+        if (!content)
+            return;
+
+        if (this.page is Page.Run or Page.Duties && !Svc.ClientState.IsLoggedIn)
+        {
+            this.ui.Empty(FontAwesomeIcon.Moon, "No character logged in", "Your duties show up here once you are in the game.");
+            return;
+        }
+
+        switch (this.page)
+        {
+            case Page.Run:
+                this.run.Draw();
+                break;
+            case Page.Duties:
+                this.duties.Draw();
+                break;
+            case Page.Paths:
+                this.paths.Draw();
+                break;
+            case Page.Settings:
+                this.settings.Draw();
+                break;
+        }
+    }
+
+    public override void PostDraw()
+    {
+        this.theme?.Dispose();
+        this.theme = null;
+    }
+
+    private void DrawSidebar()
+    {
+        this.DrawNavigation(Page.Run, FontAwesomeIcon.Play, "Run");
+        this.DrawNavigation(Page.Duties, FontAwesomeIcon.Dungeon, "Duties");
+        this.DrawNavigation(Page.Paths, FontAwesomeIcon.Route, "Paths");
+        this.DrawNavigation(Page.Settings, FontAwesomeIcon.Cog, "Settings");
+    }
+
+    private void DrawNavigation(Page target, FontAwesomeIcon icon, string label)
+    {
+        var size = new Vector2(ImGui.GetContentRegionAvail().X, 34 * this.app.Scale);
+        var origin = ImGui.GetCursorScreenPos();
+        if (ImGui.InvisibleButton(label, size))
+            this.page = target;
+
+        var active = this.page == target;
+        var draw = ImGui.GetWindowDrawList();
+        if (active || ImGui.IsItemHovered())
+            draw.AddRectFilled(origin, origin + size, (active ? Theme.PanelHover : Theme.Panel).U32(), 6 * this.app.Scale);
+
+        using (this.app.PushIconFont())
+        {
+            var glyph = icon.ToIconString();
+            var center = origin + new Vector2(20 * this.app.Scale, size.Y / 2);
+            draw.AddText(center - (ImGui.CalcTextSize(glyph) / 2), (active ? Theme.Accent : Theme.Faint).U32(), glyph);
+        }
+
+        draw.AddText(origin + new Vector2(38 * this.app.Scale, (size.Y - ImGui.GetTextLineHeight()) / 2), (active ? Theme.Text : Theme.Muted).U32(), label);
+    }
+}

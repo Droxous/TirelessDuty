@@ -1,0 +1,96 @@
+using System.Numerics;
+using Dalamud.Game.ClientState.Conditions;
+using FFXIVClientStructs.FFXIV.Client.Game;
+using FFXIVClientStructs.FFXIV.Client.Game.Group;
+using FFXIVClientStructs.FFXIV.Client.Game.UI;
+using TirelessDuty.Core;
+
+namespace TirelessDuty.Game;
+
+/// <summary>The character and their party.</summary>
+internal static unsafe class Player
+{
+    private const uint RepairAction = 6;
+    private const uint FullCondition = 30000;
+
+    /// <summary>Conditions in which the character can't act.</summary>
+    private static readonly ConditionFlag[] Busy =
+    [
+        ConditionFlag.BetweenAreas, ConditionFlag.BetweenAreas51, ConditionFlag.OccupiedInCutSceneEvent, ConditionFlag.WatchingCutscene,
+        ConditionFlag.WatchingCutscene78, ConditionFlag.Occupied, ConditionFlag.Occupied30, ConditionFlag.Occupied33, ConditionFlag.Occupied38,
+        ConditionFlag.Occupied39, ConditionFlag.OccupiedInEvent, ConditionFlag.OccupiedInQuestEvent, ConditionFlag.OccupiedSummoningBell,
+        ConditionFlag.Unconscious,
+    ];
+
+    public static bool IsLoggedIn => Svc.ClientState.IsLoggedIn && Svc.Objects.LocalPlayer is not null;
+
+    public static bool IsLoading => Svc.Condition[ConditionFlag.BetweenAreas] || Svc.Condition[ConditionFlag.BetweenAreas51] || Svc.Objects.LocalPlayer is null;
+
+    /// <summary>In a cast outside a fight something is being used, so walking would cancel it.</summary>
+    public static bool IsReady => Svc.Objects.LocalPlayer is not null && !Busy.Any(x => Svc.Condition[x]) &&
+        (Svc.Condition[ConditionFlag.InCombat] || !Svc.Condition[ConditionFlag.Casting] && !Svc.Condition[ConditionFlag.Casting87]);
+
+    public static bool InDuty => Svc.Condition[ConditionFlag.BoundByDuty] || Svc.Condition[ConditionFlag.BoundByDuty56] || Svc.Condition[ConditionFlag.BoundByDuty95];
+
+    public static bool InCombat => Svc.Condition[ConditionFlag.InCombat];
+
+    public static bool IsDead => Svc.Condition[ConditionFlag.Unconscious];
+
+    public static Vector3 Position => Svc.Objects.LocalPlayer?.Position ?? default;
+
+    public static uint JobId => Svc.Objects.LocalPlayer?.ClassJob.RowId ?? 0;
+
+    public static JobRole Role => JobGroups.RoleOf(JobId);
+
+    public static int Level => Svc.PlayerState.Level;
+
+    public static uint CurrentDuty => GameMain.Instance()->CurrentContentFinderConditionId;
+
+    public static int FreeSlots => (int)InventoryManager.Instance()->GetEmptySlotsInBag();
+
+    public static PlayerFacts Facts(bool isUnlocked)
+    {
+        var leads = true;
+        JobRole[] party = [.. Svc.Party.Select(x => JobGroups.RoleOf(x.ClassJob.RowId))];
+        if (party.Length > 1)
+            leads = GroupManager.Instance()->MainGroup.IsEntityIdPartyLeader(Svc.Objects.LocalPlayer?.EntityId ?? 0);
+        return new PlayerFacts
+        {
+            Level = Level,
+            ItemLevel = UIState.Instance()->CurrentItemLevel,
+            Role = Role,
+            Party = party,
+            LeadsParty = leads,
+            IsUnlocked = isUnlocked,
+        };
+    }
+
+    /// <summary>The other players of the party.</summary>
+    public static List<Companion> Companions()
+    {
+        var own = Svc.Objects.LocalPlayer?.EntityId ?? 0;
+        // Duty Support's NPCs aren't in this list.
+        return [.. Svc.Party.Where(x => x.EntityId != own && x.ContentId != 0 && x.Territory.RowId == Svc.ClientState.TerritoryType)
+            .Select(x => new Companion(x.GameObject?.GameObjectId ?? x.EntityId, JobGroups.RoleOf(x.ClassJob.RowId), x.GameObject?.Position ?? x.Position, x.CurrentHP > 0))];
+    }
+
+    /// <summary>The condition of the most worn piece of gear, in percent.</summary>
+    public static int WorstGear()
+    {
+        var worn = InventoryManager.Instance()->GetInventoryContainer(InventoryType.EquippedItems);
+        if (worn == null || !worn->IsLoaded)
+            return 100;
+
+        var worst = FullCondition;
+        for (var i = 0; i < worn->Size; i++)
+        {
+            var item = worn->GetInventorySlot(i);
+            if (item != null && item->ItemId != 0)
+                worst = Math.Min(worst, item->Condition);
+        }
+
+        return (int)(worst * 100 / FullCondition);
+    }
+
+    public static void OpenRepair() => ActionManager.Instance()->UseAction(ActionType.GeneralAction, RepairAction);
+}
