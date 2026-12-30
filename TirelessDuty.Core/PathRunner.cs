@@ -111,6 +111,9 @@ public sealed class PathRunner(PathCursor cursor, IPathPace? pace = null, PathNo
     private const float Rested = 0.9f;
     private const float Close = 1;
 
+    private const float HealthToPull = 0.6f;
+    private const int StepsBeforeBoss = 2;
+
     /// <summary>For a step that can't be reached.</summary>
     private const float Near = 6;
     private const int SkipsInARow = 4;
@@ -163,6 +166,9 @@ public sealed class PathRunner(PathCursor cursor, IPathPace? pace = null, PathNo
     public string? Problem { get; private set; }
 
     public int Deaths { get; private set; }
+
+    /// <summary>With as many enemies or fewer it walks on in a fight, to pull more. Zero for never.</summary>
+    public int PullsUntil { get; set; }
 
     /// <summary>How often there was no way on, whatever helped then.</summary>
     public int TimesStuck { get; private set; }
@@ -227,7 +233,7 @@ public sealed class PathRunner(PathCursor cursor, IPathPace? pace = null, PathNo
         if (step.While?.Holds(world) == false)
             return this.Next(actions);
 
-        if (world.InCombat && this.stopsForCombat && step.Kind is not (StepKind.Boss or StepKind.WaitFor or StepKind.StopForCombat or
+        if (world.InCombat && this.stopsForCombat && !this.PullsMore(step, world) && step.Kind is not (StepKind.Boss or StepKind.WaitFor or StepKind.StopForCombat or
                 StepKind.Rotation or StepKind.Dodging or StepKind.Command or StepKind.Attack or StepKind.Target or StepKind.Outlast or StepKind.Shoot))
         {
             this.Release(actions);
@@ -481,6 +487,10 @@ public sealed class PathRunner(PathCursor cursor, IPathPace? pace = null, PathNo
         for (var i = step; i >= 0 && this.detours.TryGetValue(i, out var helped); i--)
             notes?.Worked(cursor.Path, i, helped);
     }
+
+    /// <summary>Goes on in a fight only for a place on the way, and never into the next boss.</summary>
+    private bool PullsMore(PathStep step, IPathWorld world) => this.PullsUntil > 0 && step.Kind == StepKind.Move && world.Health >= HealthToPull && !world.InBossFight &&
+        world.Attackers <= this.PullsUntil && !cursor.Path.Steps.Skip(cursor.Index + 1).Take(StepsBeforeBoss).Any(x => x.Kind == StepKind.Boss);
 
     private bool Rests(PathStep step, IPathWorld world, TimeSpan passed)
     {

@@ -28,6 +28,8 @@ internal sealed class World(BossMod bossMod) : IPathWorld
 
     public bool InBossFight => this.InCombat && Enemies(60).Any(x => x.StatusFlags.HasFlag(StatusFlags.InCombat) && this.IsBoss(x));
 
+    public int Attackers => Enemies(60).Count(x => x.StatusFlags.HasFlag(StatusFlags.InCombat));
+
     public bool IsReady => Player.IsReady;
 
     public bool IsDead => Player.IsDead;

@@ -102,7 +102,11 @@ internal static unsafe class Player
         var own = Svc.Objects.LocalPlayer?.EntityId ?? 0;
         // Duty Support's NPCs aren't in this list.
         return [.. Svc.Party.Where(x => x.EntityId != own && x.ContentId != 0 && x.Territory.RowId == Svc.ClientState.TerritoryType)
-            .Select(x => new Companion(x.GameObject?.GameObjectId ?? x.EntityId, JobGroups.RoleOf(x.ClassJob.RowId), x.GameObject?.Position ?? x.Position, x.CurrentHP > 0))];
+            .Select(x => new Companion(x.GameObject?.GameObjectId ?? x.EntityId, JobGroups.RoleOf(x.ClassJob.RowId), x.GameObject?.Position ?? x.Position, x.CurrentHP > 0)
+            {
+                Health = x.MaxHP > 0 ? (float)x.CurrentHP / x.MaxHP : 1,
+                Mana = x.MaxMP > 0 ? (float)x.CurrentMP / x.MaxMP : 1,
+            })];
     }
 
     /// <summary>The condition of the most worn piece of gear, in percent.</summary>

@@ -80,6 +80,9 @@ public sealed class RunPlan(IReadOnlyList<PlanEntry> entries, StopRules rules, D
     private readonly int[] left = [.. entries.Select(x => Math.Max(x.Runs, 1))];
     private readonly bool[] skipped = new bool[entries.Count];
     private int current;
+
+    /// <summary>The one that came up first when several were asked for, or null when it is the current one.</summary>
+    private int? playing;
     private int failuresInARow;
 
     public int Completed { get; private set; }
@@ -89,7 +92,7 @@ public sealed class RunPlan(IReadOnlyList<PlanEntry> entries, StopRules rules, D
     public IReadOnlyList<PlanEntry> Entries => entries;
 
     /// <summary>The one whose turn it is, or null at the end.</summary>
-    public PlanEntry? Current => this.current < entries.Count ? entries[this.current] : null;
+    public PlanEntry? Current => this.playing is { } other ? entries[other] : this.current < entries.Count ? entries[this.current] : null;
 
     public int RunsLeft(int index) => this.left[index];
 
@@ -143,6 +146,41 @@ public sealed class RunPlan(IReadOnlyList<PlanEntry> entries, StopRules rules, D
             entries.All(x => x.IsRoulette) ? "Today's bonuses are already earned." : "Everything on the list is already reached.");
     }
 
+    /// <summary>The most duties that the game takes at once.</summary>
+    private const int MostAtOnce = 5;
+
+    /// <summary>The current entry and those that can be asked for along with it. Whichever comes up first is played.</summary>
+    /// <param name="canQueue">What the game would say to it now.</param>
+    public IReadOnlyList<int> Together(PlanFacts facts, Func<PlanEntry, bool> canQueue)
+    {
+        if (this.Current is not { } first)
+            return [];
+        if (!CanShare(first))
+            return [this.current];
+        var ids = new HashSet<uint> { first.Id };
+        return
+        [
+            this.current,
+            .. Enumerable.Range(this.current + 1, entries.Count - this.current - 1)
+                .Where(x => CanShare(entries[x]) && entries[x].Gearset == first.Gearset && this.left[x] > 0 && !this.skipped[x] && !this.IsDone(entries[x], facts) &&
+                            canQueue(entries[x]) && ids.Add(entries[x].Id))
+                .Take(MostAtOnce - 1),
+        ];
+    }
+
+    /// <summary>This one came up, and gets the credit.</summary>
+    public void Play(int index) => this.playing = index == this.current ? null : index;
+
+    /// <summary>None of these came up.</summary>
+    public void Skip(IEnumerable<int> several)
+    {
+        foreach (var index in several.Where(x => x != this.current))
+            this.skipped[index] = true;
+        this.Skip();
+    }
+
+    private static bool CanShare(PlanEntry entry) => entry is { Mode: EntryMode.Matched, IsRoulette: false, IsOpen: false };
+
     /// <summary>The game doesn't let the player in, and asking again won't change that.</summary>
     public void Skip()
     {
@@ -153,13 +191,15 @@ public sealed class RunPlan(IReadOnlyList<PlanEntry> entries, StopRules rules, D
 
     public void Finish(bool success)
     {
+        var played = this.playing ?? this.current;
+        this.playing = null;
         if (success)
         {
             this.Completed++;
             this.failuresInARow = 0;
             // Leveling and the like end with the goal, and not with a number of runs.
-            if (this.current < this.left.Length && !entries[this.current].EndsWithGoal)
-                this.left[this.current]--;
+            if (played < this.left.Length && !entries[played].EndsWithGoal)
+                this.left[played]--;
         }
         else
         {

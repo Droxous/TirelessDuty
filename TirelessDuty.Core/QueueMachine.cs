@@ -34,6 +34,9 @@ public sealed record QueueSnapshot
 
     /// <summary>Why that didn't work.</summary>
     public string? RegisterProblem { get; init; }
+
+    /// <summary>False while the character has to finish something before it can go, like a craft.</summary>
+    public bool CanAccept { get; init; } = true;
 }
 
 public sealed record QueueOptions
@@ -83,6 +86,8 @@ public sealed class QueueMachine(QueueOptions options)
     private static readonly TimeSpan SubmitLimit = TimeSpan.FromSeconds(12);
     private static readonly TimeSpan GoneFor = TimeSpan.FromSeconds(6);
     private static readonly TimeSpan GoneAfterAccepting = TimeSpan.FromSeconds(25);
+    /// <summary>The game gives 45 seconds, so waiting any longer would lose the duty.</summary>
+    private static readonly TimeSpan BusyLimit = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan AcceptAgain = TimeSpan.FromSeconds(3);
 
     private DateTime since;
@@ -98,6 +103,9 @@ public sealed class QueueMachine(QueueOptions options)
     public QueueOutcome Outcome { get; private set; }
 
     public string? Problem { get; private set; }
+
+    /// <summary>Whether it failed because the game never took the queue at all.</summary>
+    public bool WasRefused { get; private set; }
 
     public string Status { get; private set; } = "Getting ready to queue";
 
@@ -213,6 +221,12 @@ public sealed class QueueMachine(QueueOptions options)
         this.Status = "The duty is ready";
         if (game.Now - this.since < options.AcceptDelay || this.accepted is { } last && game.Now - last < AcceptAgain)
             return QueueCommand.None;
+        if (!game.CanAccept && game.Now - this.since < BusyLimit)
+        {
+            this.Status = "The duty is ready. Finishing what is in hand first";
+            return QueueCommand.None;
+        }
+
         this.accepted = game.Now;
         return QueueCommand.Accept;
     }
@@ -229,7 +243,8 @@ public sealed class QueueMachine(QueueOptions options)
 
             if (game.Now - this.since < SubmitLimit)
                 return QueueCommand.None;
-            if (this.attempts >= options.Attempts)
+            this.WasRefused = this.attempts >= options.Attempts;
+            if (this.WasRefused)
                 return this.Fail("The game didn't accept the queue. Its message in the chat says why.");
             this.submitAt = game.Now + TimeSpan.FromSeconds(5 * this.attempts);
             this.Go(QueuePhase.Submitting, game.Now);

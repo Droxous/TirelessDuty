@@ -25,6 +25,8 @@ internal sealed class FakeWorld : IPathWorld, IPathActions
 
     public bool InBossFight { get; set; }
 
+    public int Attackers { get; set; }
+
     public bool IsReady { get; set; } = true;
 
     public bool IsDead { get; set; }

@@ -16,6 +16,8 @@ internal sealed class CommandChore(Configuration config, Navigation navigation) 
 
     public override string Description => "Those of other plugins, one after the other. The next one follows once you are idle.";
 
+    public override bool WorksInQueue => true;
+
     public override bool IsNeeded() => this.Commands().Any();
 
     public override IEnumerable<Step> Run()

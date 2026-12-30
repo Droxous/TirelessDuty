@@ -28,6 +28,7 @@ internal sealed class SettingsPage(App app, Widgets ui)
         (Stylist.Name, "Knows better gear, for all gearsets."),
         (GlamourLog.Name, "Stores glamour, and knows what is missing."),
         (Knightshopper.Name, "Spends currencies."),
+        (Artisan.Name, "Crafts while you wait in the queue."),
         ("JunkAway", "Tidies up the bags."),
     ];
 
@@ -138,9 +139,17 @@ internal sealed class SettingsPage(App app, Widgets ui)
         this.Toggle("Accept the duty when it is ready", this.Config.AutoAccept, x => this.Config.AutoAccept = x,
             "What came up is checked first: a duty or party setting that you didn't ask for is never accepted.");
         this.Number("seconds before accepting", this.Config.AcceptDelay, 0, 30, x => this.Config.AcceptDelay = x);
+        this.Toggle("Queue for several duties at once", this.Config.QueueTogether, x => this.Config.QueueTogether = x,
+            "Up to five duties with real players that are on the list, and whichever is ready first is played. Not for roulettes, high-end duties and those with another gearset.");
         this.Number("minutes in the queue at most", this.Config.LongestWait, 0, 240, x => this.Config.LongestWait = x);
         this.Toggle("Lead as the tank when there is a path", this.Config.LeadAsTank, x => this.Config.LeadAsTank = x,
             "Off: you walk yourself as the tank, and Tireless Duty fights. With any other role it follows the tank.");
+        if (this.Config.LeadAsTank)
+        {
+            this.Toggle("Pull more while the healer copes", this.Config.PullByHealer, x => this.Config.PullByHealer = x,
+                "Starts with one group of enemies at a time. When your health and the healer's mana stay high it takes the next one along, and after a close call or a defeat it pulls less again.");
+        }
+
         this.Number("seconds before a tank pulls in a trial", this.Config.PullDelay, 5, 120, x => this.Config.PullDelay = x);
         this.Number("seconds before leaving a finished duty", this.Config.LeaveDelay, 5, 300, x => this.Config.LeaveDelay = x,
             "Leaves time to roll on the loot.");

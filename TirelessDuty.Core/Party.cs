@@ -37,7 +37,14 @@ public static class DriveRules
     }
 }
 
-public sealed record Companion(ulong Id, JobRole Role, Vector3 Position, bool IsAlive);
+public sealed record Companion(ulong Id, JobRole Role, Vector3 Position, bool IsAlive)
+{
+    /// <summary>From 0 to 1.</summary>
+    public float Health { get; init; } = 1;
+
+    /// <summary>From 0 to 1.</summary>
+    public float Mana { get; init; } = 1;
+}
 
 public static class Following
 {
@@ -86,5 +93,84 @@ public sealed class PartyPacer(float tooFar = 30, float closeEnough = 15, double
         if (this.gaveUp)
             this.waitingSince = null;
         return this.gaveUp;
+    }
+}
+
+/// <summary>A tank who leads strangers waits until everyone can go on, but not forever.</summary>
+public sealed class PartyRest
+{
+    private const float EnoughMana = 0.35f;
+    private const float EnoughHealth = 0.7f;
+
+    private static readonly TimeSpan Patience = TimeSpan.FromSeconds(20);
+
+    /// <summary>To raise someone takes longer.</summary>
+    private static readonly TimeSpan PatienceForTheDead = TimeSpan.FromSeconds(45);
+
+    private DateTime? since;
+
+    /// <summary>What it waits for, or null when it goes on.</summary>
+    /// <param name="health">Of the tank.</param>
+    public string? FindReason(DateTime now, bool inCombat, float health, IReadOnlyList<Companion> party)
+    {
+        var isDead = party.Any(x => !x.IsAlive);
+        var reason = inCombat ? null :
+            isDead ? "Waiting until everyone is alive" :
+            party.Any(x => x.Role == JobRole.Healer && x.Mana < EnoughMana) ? "Waiting for the healer's mana" :
+            health < EnoughHealth && party.Any(x => x.Role == JobRole.Healer) ? "Waiting for a heal" : null;
+        if (reason is null)
+        {
+            this.since = null;
+            return null;
+        }
+
+        this.since ??= now;
+        return now - this.since < (isDead ? PatienceForTheDead : Patience) ? reason : null;
+    }
+}
+
+/// <summary>Pulls more enemies at once while the healer copes with it, and fewer after it went badly.</summary>
+public sealed class PullSize
+{
+    /// <summary>How many enemies may already be on the tank while it goes on to the next ones. The first step is one group at a time.</summary>
+    private static readonly int[] Steps = [0, 4, 8];
+
+    private const float Safe = 0.5f;
+    private const float Tight = 0.25f;
+    private const float EnoughMana = 0.5f;
+
+    private int step;
+    private bool fought;
+    private float lowest = 1;
+    private float mana = 1;
+    private bool died;
+
+    /// <summary>With as many or fewer enemies the tank goes on. Zero stops for every fight.</summary>
+    public int MostEnemies => Steps[this.step];
+
+    /// <summary>To be called all the time.</summary>
+    public void Observe(bool inCombat, bool isBoss, float health, IReadOnlyList<Companion> party)
+    {
+        if (inCombat)
+        {
+            // A boss says nothing about groups of enemies.
+            this.fought = !isBoss;
+            this.lowest = Math.Min(this.lowest, health);
+            this.mana = Math.Min(this.mana, party.Where(x => x.Role == JobRole.Healer).Select(x => x.Mana).DefaultIfEmpty(0).Min());
+            this.died |= health <= 0 || party.Any(x => !x.IsAlive);
+            return;
+        }
+
+        if (this.fought)
+        {
+            if (this.died)
+                this.step = 0;
+            else if (this.lowest < Tight)
+                this.step = Math.Max(this.step - 1, 0);
+            else if (this.lowest >= Safe && this.mana >= EnoughMana)
+                this.step = Math.Min(this.step + 1, Steps.Length - 1);
+        }
+
+        (this.fought, this.lowest, this.mana, this.died) = (false, 1, 1, false);
     }
 }

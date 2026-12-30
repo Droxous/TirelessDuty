@@ -13,6 +13,8 @@ namespace TirelessDuty.UI;
 internal sealed class RunPage(App app, Widgets ui, Action openDuties, Action openLog)
 {
     private string? soundProblem;
+    private readonly Dictionary<(bool IsRoulette, uint Id), List<WaitTime>> waits = [];
+    private int waitsFor;
     private Forecast? forecast;
     private DateTime forecastAt;
     private readonly Picker items = new(ui, () => Svc.Data.GetExcelSheet<Lumina.Excel.Sheets.Item>().Select(x => (x.RowId, x.Name.ExtractText())));
@@ -172,6 +174,8 @@ internal sealed class RunPage(App app, Widgets ui, Action openDuties, Action ope
             ImGui.TableNextColumn();
             ImGui.AlignTextToFramePadding();
             Widgets.Text(ModeName(entry.Mode), Theme.Muted);
+            if (entry.Mode == EntryMode.Matched && this.DescribeWait(entry) is { } wait)
+                ui.Tooltip(wait);
             if (entry.UntilItem > 0 || entry.UntilCollected)
                 Widgets.Text(entry.UntilCollected ? "until all is collected" : $"until {(entry.UntilCount > 1 ? $"{entry.UntilCount} " : "")}{this.items.Name(entry.UntilItem)}", Theme.Accent);
 
@@ -296,6 +300,25 @@ internal sealed class RunPage(App app, Widgets ui, Action openDuties, Action ope
         if (move is not null || remove is not null)
             app.ConfigChanged();
     }
+
+    /// <summary>What to expect from the queue, or null when that isn't known yet.</summary>
+    private string? DescribeWait(PlanEntry entry)
+    {
+        if (this.waitsFor != app.History.Runs.Count)
+        {
+            this.waits.Clear();
+            this.waitsFor = app.History.Runs.Count;
+        }
+
+        if (!this.waits.TryGetValue((entry.IsRoulette, entry.Id), out var times))
+            this.waits[(entry.IsRoulette, entry.Id)] = times = WaitTimes.Of(app.History.Runs, entry.IsRoulette, entry.Id, TimeZoneInfo.Local);
+        if (times.Count == 0)
+            return null;
+        var now = WaitTimes.Now(times, Player.Role, DateTime.Now) is { } usual ? $"At this time you usually wait {Minutes(usual.Average)} with your job. " : "";
+        return $"{now}The shortest so far: {Minutes(times[0].Average)} as {HistoryPage.RoleName(times[0].Role).ToLowerInvariant()}, {times[0].From} to {times[0].To} o'clock.";
+    }
+
+    private static string Minutes(TimeSpan time) => $"{Math.Max(Math.Round(time.TotalMinutes), 1):0} min";
 
     private void DrawRules()
     {

@@ -29,7 +29,7 @@ internal sealed class ChoresPage(App app, Widgets ui)
         if (this.refused is not null)
             Widgets.Wrapped(this.refused, Theme.Warning);
 
-        using var table = ImRaii.Table("chores", 7, ImGuiTableFlags.RowBg | ImGuiTableFlags.ScrollY | ImGuiTableFlags.SizingFixedFit, ImGui.GetContentRegionAvail());
+        using var table = ImRaii.Table("chores", 8, ImGuiTableFlags.RowBg | ImGuiTableFlags.ScrollY | ImGuiTableFlags.SizingFixedFit, ImGui.GetContentRegionAvail());
         if (!table)
             return;
         ImGui.TableSetupScrollFreeze(0, 1);
@@ -37,6 +37,7 @@ internal sealed class ChoresPage(App app, Widgets ui)
         ImGui.TableSetupColumn("Before");
         ImGui.TableSetupColumn("Between");
         ImGui.TableSetupColumn("After");
+        ImGui.TableSetupColumn("In the queue");
         ImGui.TableSetupColumn("Every");
         ImGui.TableSetupColumn("##move");
         ImGui.TableSetupColumn("##now");
@@ -69,9 +70,11 @@ internal sealed class ChoresPage(App app, Widgets ui)
         Widgets.Text(chore.Title, isOn ? Theme.Text : Theme.Muted);
         ui.Tooltip(chore.Description);
 
-        foreach (var time in (ChoreTime[])[ChoreTime.Before, ChoreTime.Between, ChoreTime.After])
+        foreach (var time in (ChoreTime[])[ChoreTime.Before, ChoreTime.Between, ChoreTime.After, ChoreTime.Waiting])
         {
             ImGui.TableNextColumn();
+            if (time == ChoreTime.Waiting && !chore.WorksInQueue)
+                continue;
             var on = setting.Times.HasFlag(time);
             if (ImGui.Checkbox($"##{time}", ref on))
             {
@@ -117,6 +120,28 @@ internal sealed class ChoresPage(App app, Widgets ui)
             "Before, between and after duties it is left out while your bags have more room. Zero does it always.");
         this.DrawOptions(setting.Kind);
         ImGui.Dummy(ui.S(0, 4));
+    }
+
+    private void DrawCraft()
+    {
+        var craft = app.Session.ChoreBook.Crafts;
+        if (craft.FindProblem() is not null && this.Config.CraftList == 0 && craft.Lists.Count == 0)
+            return;
+        ImGui.SetNextItemWidth(ComboWidth * app.Scale);
+        using (var combo = ImRaii.Combo("##list", craft.Lists.GetValueOrDefault(this.Config.CraftList) ?? "Pick a list"))
+        {
+            foreach (var (id, name) in combo ? craft.Lists : [])
+            {
+                if (ImGui.Selectable($"{name}##{id}", id == this.Config.CraftList))
+                    this.Change(() => this.Config.CraftList = id);
+            }
+        }
+
+        if (!craft.IsDone)
+            return;
+        ImGui.SameLine();
+        if (ui.Button("again", FontAwesomeIcon.Redo, "Craft it once more"))
+            craft.Again();
     }
 
     private void DrawOptions(ChoreKind kind)
@@ -203,6 +228,10 @@ internal sealed class ChoresPage(App app, Widgets ui)
 
             case ChoreKind.Commands:
                 this.DrawCommands();
+                break;
+
+            case ChoreKind.Craft:
+                this.DrawCraft();
                 break;
 
             case ChoreKind.Wait:

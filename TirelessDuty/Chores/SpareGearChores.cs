@@ -19,6 +19,8 @@ internal sealed class DesynthChore(Configuration config, Errands errands) : Chor
     public override string Description =>
         "Keeps everything in a gearset, everything better than a gearset has, and whatever has materia, dye, glamour or a crest, or fits into the armoire.";
 
+    public override bool WorksInQueue => true;
+
     public override string? FindProblem() => Catalog.IsQuestDone(65688) ? null : "Desynthesis isn't unlocked yet.";
 
     public override bool IsNeeded() => this.Find().Count > 0;
