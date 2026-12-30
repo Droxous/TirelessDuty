@@ -80,7 +80,8 @@ internal sealed class Session : IDisposable
     private static readonly TimeSpan LastCofferPatience = TimeSpan.FromSeconds(6);
     private static readonly TimeSpan LastCofferLimit = TimeSpan.FromMinutes(3);
     private static readonly TimeSpan StartLimit = TimeSpan.FromSeconds(90);
-    private static readonly TimeSpan LeaveLimit = TimeSpan.FromMinutes(2);
+    // A fight or a cutscene can keep the character inside for a while, and giving up here would end the whole list.
+    private static readonly TimeSpan LeaveLimit = TimeSpan.FromMinutes(20);
     private static readonly TimeSpan WorthWaiting = TimeSpan.FromSeconds(20);
     private static readonly TimeSpan DangerLimit = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan RecoveryLimit = TimeSpan.FromSeconds(120);
@@ -1210,7 +1211,7 @@ internal sealed class Session : IDisposable
 
         var why = $"{problem} {this.navigation.DescribeFailure()}".TrimEnd();
         // The next try goes another way with what was learned, or something else on the list still works. Standing here helps nobody.
-        if (this.MayLeave() && EventFramework.CanLeaveCurrentContent())
+        if (this.MayLeave())
         {
             this.lastProblem = why;
             this.Go(Stage.Leaving);
