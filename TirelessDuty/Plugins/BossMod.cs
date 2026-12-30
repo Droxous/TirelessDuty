@@ -50,6 +50,15 @@ internal sealed class BossMod : IDisposable
     private bool isMoving;
     private bool mayMove;
 
+    private static readonly TimeSpan StartAgain = TimeSpan.FromSeconds(3);
+
+    /// <summary>What it was started with, as long as it should be on.</summary>
+    private (JobRole Role, Configuration Config)? wanted;
+    private DateTime startedAt;
+
+    /// <summary>It was switched off or updated in between, so it doesn't know the preset anymore.</summary>
+    private bool wasGone;
+
     public bool IsAvailable => this.activate.HasFunction;
 
     /// <summary>Which one of them it is.</summary>
@@ -74,6 +83,25 @@ internal sealed class BossMod : IDisposable
 
     public void Start(JobRole role, Configuration config)
     {
+        this.mayMove = true;
+        this.wanted = (role, config);
+        this.Begin(role, config);
+    }
+
+    /// <summary>To be called all the time in a duty. Starts again when it wasn't there yet or was gone.</summary>
+    public void Update()
+    {
+        if (this.wanted is not { } start)
+            return;
+        if (!this.IsAvailable)
+            this.wasGone = true;
+        else if ((this.wasGone || !this.isOn) && DateTime.UtcNow - this.startedAt > StartAgain)
+            this.Begin(start.Role, start.Config);
+    }
+
+    private void Begin(JobRole role, Configuration config)
+    {
+        this.startedAt = DateTime.UtcNow;
         if (!this.IsAvailable)
             return;
         if (!this.isOn)
@@ -86,7 +114,8 @@ internal sealed class BossMod : IDisposable
         }
 
         // The preset starts with it.
-        this.isOn = this.isMoving = this.mayMove = true;
+        this.isOn = this.isMoving = true;
+        this.wasGone = false;
         var range = role is JobRole.Ranged or JobRole.Healer ? config.FarRange : config.MeleeRange;
         Ipc.Ask(() => this.set.InvokeFunc(PresetName, Distance, "range", range.ToString("0.#", CultureInfo.InvariantCulture)), false);
         this.usesAvarice = role == JobRole.Melee && config.UseAvarice && Ipc.IsLoaded("Avarice");
@@ -144,6 +173,8 @@ internal sealed class BossMod : IDisposable
             Svc.PluginInterface.RelinquishData(AvariceData);
         }
 
+        this.wanted = null;
+        this.wasGone = false;
         foreach (var module in this.disabled.ToList())
             this.SetModule(module, true);
         if (!this.isOn)

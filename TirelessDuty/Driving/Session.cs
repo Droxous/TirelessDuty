@@ -67,6 +67,8 @@ internal sealed class Session : IDisposable
     private static readonly TimeSpan LessonEnds = TimeSpan.FromSeconds(20);
     private static readonly TimeSpan WearBackLimit = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan RollLimit = TimeSpan.FromSeconds(60);
+    /// <summary>For a map that doesn't get any further.</summary>
+    private static readonly TimeSpan MapLimit = TimeSpan.FromMinutes(5);
     private static readonly TimeSpan LootArrives = TimeSpan.FromSeconds(4);
 
     /// <summary>The leader may take longer to load the duty.</summary>
@@ -167,6 +169,9 @@ internal sealed class Session : IDisposable
     /// <summary>The path of this run ended in nowhere, even if the player finished the duty then.</summary>
     private bool pathFailed;
     private string? lastNews;
+
+    /// <summary>What was last heard of the map of this duty, and when that changed.</summary>
+    private (string Text, DateTime Since)? map;
 
     /// <summary>The player was in the duty already, so it isn't left just to try it again.</summary>
     private bool startedInside;
@@ -970,6 +975,12 @@ internal sealed class Session : IDisposable
         {
             case QueueCommand.Submit:
                 this.submitted = true;
+                foreach (var next in this.Others().Prepend(this.entry).Where(x => !x.IsRoulette))
+                {
+                    if (this.catalog.Duty(next.Id) is { TerritoryId: > 0 } duty)
+                        this.navigation.BuildAhead(duty.TerritoryId);
+                }
+
                 if (Entrances.Has(this.entry.Mode))
                     this.entering = new Routine(this.entrances.Enter(this.entry, this.catalog.Duty(this.entry.Id)!));
                 else
@@ -1078,11 +1089,19 @@ internal sealed class Session : IDisposable
         if (this.navigation.MapStatus() is { } map && this.Drive != DriveMode.HandsOff && !Player.InCombat)
         {
             this.Status = map;
+            this.rotation.Update();
+            this.bossMod.Update();
+            if (this.map?.Text != map)
+                this.map = (map, DateTime.UtcNow);
+            else if (DateTime.UtcNow - this.map?.Since > MapLimit)
+                this.GiveUpWay("There is still no map of this duty.", false);
             return;
         }
 
+        this.map = null;
         this.RollLoot();
         this.rotation.Update();
+        this.bossMod.Update();
         this.bossMod.UpdatePositional();
         this.Observe();
         this.Watch();
@@ -1098,11 +1117,17 @@ internal sealed class Session : IDisposable
         }
 
         this.TellAboutCoffers();
-        if (this.driver.Problem is not { } problem)
-            return;
+        if (this.driver.Problem is { } problem)
+            this.GiveUpWay(problem, this.driver is PathDriver);
+    }
 
+    /// <summary>The character can't go on by itself.</summary>
+    /// <param name="isPath">Whether the path is to blame.</param>
+    private void GiveUpWay(string problem, bool isPath)
+    {
+        this.map = null;
         this.Write(problem, true);
-        this.pathFailed = this.driver is PathDriver;
+        this.pathFailed = isPath;
         if (this.mode == EntryMode.Matched)
         {
             // Nobody is left behind because of a path.
@@ -1111,8 +1136,8 @@ internal sealed class Session : IDisposable
         }
 
         var why = $"{problem} {this.navigation.DescribeFailure()}".TrimEnd();
-        // The next try can go another way now.
-        if (this.CanTryAnotherWay() && EventFramework.CanLeaveCurrentContent())
+        // The next try can go another way now. Whoever asked for the duty can't go on either while the character stands in it.
+        if ((this.CanTryAnotherWay() || this.options is { Leave: true, Bare: true } && !this.startedInside) && EventFramework.CanLeaveCurrentContent())
         {
             this.lastProblem = why;
             this.Go(Stage.Leaving);
@@ -1176,6 +1201,7 @@ internal sealed class Session : IDisposable
         this.rotation.Start(duty.Kind == DutyKind.Lesson);
         this.bossMod.Start(Player.Role, this.config);
         this.lastNews = null;
+        this.map = null;
         this.enteredAt = DateTime.UtcNow;
         this.waited = this.queuedAt == default ? 0 : (int)(this.enteredAt - this.queuedAt).TotalSeconds;
         this.queuedAt = default;

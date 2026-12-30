@@ -14,12 +14,20 @@ internal sealed class Rotation(Configuration config) : IDisposable
     /// <summary>Often enough to notice that control was lost, for example after a change of the job.</summary>
     private static readonly TimeSpan KeepEvery = TimeSpan.FromSeconds(2);
 
+    /// <summary>It may still be starting, so nobody is told before that.</summary>
+    private static readonly TimeSpan Patience = TimeSpan.FromSeconds(12);
+
     private readonly ComboLease tireless = new(new ComboCalls(TirelessName));
     private readonly ComboLease wrath = new(new ComboCalls(WrathName));
 
     private RotationChoice used = RotationChoice.None;
     private DateTime keptAt;
     private bool isLed;
+    private bool isStarted;
+    private bool isOn;
+
+    /// <summary>When it didn't get control, until the player was told.</summary>
+    private DateTime? refusedAt;
 
     /// <summary>What fights, as it is set up and installed now.</summary>
     public RotationChoice Choice => config.Rotation switch
@@ -43,19 +51,17 @@ internal sealed class Rotation(Configuration config) : IDisposable
         this.used = this.Choice;
         this.isLed = isLed;
         this.keptAt = DateTime.UtcNow;
+        this.isStarted = this.isOn = true;
+        this.refusedAt = null;
         if (this.used == RotationChoice.RotationSolver)
             this.Set(true);
         else if (this.Lease is { } lease && !lease.Start((int)this.Targeting))
-        {
-            Chat.Complain(this.used == RotationChoice.TirelessCombat
-                ? "Tireless Combat didn't let Tireless Duty fight. Look at its own settings."
-                : "Wrath Combo didn't let Tireless Duty fight. Look at its own settings.");
-            this.used = RotationChoice.None;
-        }
+            this.refusedAt = DateTime.UtcNow;
     }
 
     public void Set(bool on)
     {
+        this.isOn = on;
         this.Lease?.Set(on);
         if (this.used == RotationChoice.RotationSolver)
             Svc.Commands.ProcessCommand(on ? this.isLed ? "/rotation Manual" : "/rotation Auto" + this.NameForSolver() : "/rotation Off");
@@ -64,10 +70,29 @@ internal sealed class Rotation(Configuration config) : IDisposable
     /// <summary>On every frame of a duty.</summary>
     public void Update()
     {
-        if (this.Lease is not { } lease || DateTime.UtcNow - this.keptAt < KeepEvery)
+        if (!this.isStarted || DateTime.UtcNow - this.keptAt < KeepEvery)
             return;
         this.keptAt = DateTime.UtcNow;
+        if (this.used == RotationChoice.None && this.Choice != RotationChoice.None)
+        {
+            // It was still off when the duty began.
+            var on = this.isOn;
+            this.Start(this.isLed);
+            if (!on)
+                this.Set(false);
+        }
+
+        if (this.Lease is not { } lease)
+            return;
         lease.Keep();
+        if (lease.IsHeld)
+            this.refusedAt = null;
+        if (this.refusedAt is not { } refused || DateTime.UtcNow - refused < Patience)
+            return;
+        this.refusedAt = null;
+        Chat.Complain(this.used == RotationChoice.TirelessCombat
+            ? "Tireless Combat didn't let Tireless Duty fight. Look at its own settings."
+            : "Wrath Combo didn't let Tireless Duty fight. Look at its own settings.");
     }
 
     public void Stop()
@@ -77,6 +102,8 @@ internal sealed class Rotation(Configuration config) : IDisposable
         this.tireless.Stop();
         this.wrath.Stop();
         this.used = RotationChoice.None;
+        this.isStarted = false;
+        this.refusedAt = null;
     }
 
     public void Dispose() => this.Stop();

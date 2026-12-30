@@ -38,6 +38,7 @@ internal sealed class Navigation : IDisposable
     private readonly ICallGateSubscriber<bool> isPathing = Gate<bool>("IsPathing");
     private readonly ICallGateSubscriber<MeshStatus> mesh = Gate<MeshStatus>("GetMeshStatus");
     private readonly ICallGateSubscriber<(string Code, string Message, string Report)> failure = Gate<(string, string, string)>("GetLastRouteFailure");
+    private readonly ICallGateSubscriber<uint, Task<bool>> build = Svc.PluginInterface.GetIpcSubscriber<uint, Task<bool>>(Prefix + "BuildZone");
     private readonly ICallGateSubscriber<object> stop = Gate<object>("Stop");
     private readonly ICallGateSubscriber<Vector3, bool, MovementOptions?, Task> move =
         Svc.PluginInterface.GetIpcSubscriber<Vector3, bool, MovementOptions?, Task>(Prefix + "MoveToWithOptions");
@@ -78,6 +79,7 @@ internal sealed class Navigation : IDisposable
     private string? news;
     private Task? route;
     private Vector3? goal;
+    private DateTime askedAt;
     private ulong followed;
     private DateTime followAgain;
 
@@ -125,17 +127,19 @@ internal sealed class Navigation : IDisposable
             return WalkState.Arrived;
         }
 
-        if (this.goal == point && this.route is { } running)
+        if (this.goal is { } old && this.route is { } running && !running.IsCompleted && WaySearch.KeepsWay(old, point, DateTime.UtcNow - this.askedAt))
+            return WalkState.Walking;
+
+        // At the end of the way to someone who has walked on, it looks for the next one.
+        if (this.goal is { } last && this.route is { IsCompleted: true } ended && (last == point || !ended.IsCompletedSuccessfully && WaySearch.IsSamePlace(last, point)))
         {
-            if (!running.IsCompleted)
-                return WalkState.Walking;
             this.Forget();
             // It may stop a little earlier than asked, for example at a wall.
-            if (running.IsCompletedSuccessfully && IsNear(here, point, within + 2.5f))
+            if (ended.IsCompletedSuccessfully && IsNear(here, point, within + 2.5f))
                 return WalkState.Arrived;
             if (this.search.GotCloser(here))
                 return WalkState.Walking;
-            this.news = this.LastFailure = running.Exception?.GetBaseException().Message ?? "The way ended too early.";
+            this.news = this.LastFailure = ended.Exception?.GetBaseException().Message ?? "The way ended too early.";
             return WalkState.Failed;
         }
 
@@ -151,6 +155,7 @@ internal sealed class Navigation : IDisposable
             ? () => this.toNearby.InvokeFunc(Svc.ClientState.TerritoryType, point, new MovementOptions())
             : () => this.move.InvokeFunc(point, false, new MovementOptions { UseJumps = kind == WayKind.Jumps ? null : false }));
         this.goal = point;
+        this.askedAt = DateTime.UtcNow;
         if (this.route is null)
             this.search.GotCloser(here);
         return this.route is null ? WalkState.Failed : WalkState.Walking;
@@ -224,6 +229,10 @@ internal sealed class Navigation : IDisposable
 
     /// <summary>Another plugin or the player walks somewhere with it.</summary>
     public bool IsUsedByOthers => Ipc.Ask(this.isPathing.InvokeFunc, false) && !Ipc.Ask(this.isOwn.InvokeFunc, false);
+
+    /// <summary>Makes the map of a place that comes next, if there is none yet.</summary>
+    public void BuildAhead(uint territory) =>
+        Ipc.Ask<Task?>(() => this.build.InvokeFunc(territory), null)?.ContinueWith(x => _ = x.Exception, TaskContinuationOptions.OnlyOnFaulted);
 
     /// <summary>Its map of this place must be wrong. Until the new one is there <see cref="MapStatus"/> tells so.</summary>
     public void RebuildMap()
