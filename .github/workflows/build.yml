@@ -1,3 +1,4 @@
+# Builds and tests only. release.yml publishes what is merged into main.
 name: Build
 
 on:
@@ -6,7 +7,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build:
@@ -31,24 +32,3 @@ jobs:
         with:
           name: TirelessDuty
           path: TirelessDuty/bin/Release/TirelessDuty/latest.zip
-
-      # Tags such as v1.0.0 become a release, together with the list that Dalamud needs to offer it as a custom repository.
-      - name: Publish release
-        if: startsWith(github.ref, 'refs/tags/v')
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          base="https://github.com/$GITHUB_REPOSITORY"
-          jq --arg zip "$base/releases/latest/download/latest.zip" \
-             --arg icon "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA/TirelessDuty/images/icon.png" \
-             --argjson updated "$(date +%s)" \
-             '[. + {DownloadLinkInstall: $zip, DownloadLinkUpdate: $zip, DownloadLinkTesting: $zip, IconUrl: $icon, LastUpdate: $updated}]' \
-             TirelessDuty/bin/Release/TirelessDuty/TirelessDuty.json > repo.json
-
-          # A release that was created on the website has the tag already, and only needs the files.
-          files="TirelessDuty/bin/Release/TirelessDuty/latest.zip repo.json"
-          if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
-            gh release upload "$GITHUB_REF_NAME" $files --clobber
-          else
-            gh release create "$GITHUB_REF_NAME" $files --generate-notes
-          fi
