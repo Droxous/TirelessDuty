@@ -1,0 +1,112 @@
+using TirelessDuty.Core;
+
+namespace TirelessDuty.Driving;
+
+/// <summary>A path and the file it comes from.</summary>
+internal sealed record StoredPath(string File, DutyPath Path, bool IsOwn)
+{
+    public string Id => System.IO.Path.GetFileName(this.File);
+}
+
+/// <summary>The paths of this plugin, and those of an AutoDuty that is installed too.</summary>
+internal sealed class PathLibrary
+{
+    private readonly Configuration config;
+    private volatile IReadOnlyList<StoredPath> all = [];
+
+    public PathLibrary(Configuration config)
+    {
+        this.config = config;
+        this.OwnFolder = System.IO.Path.Combine(Svc.PluginInterface.GetPluginConfigDirectory(), "paths");
+        Directory.CreateDirectory(this.OwnFolder);
+        this.Reload();
+    }
+
+    public string OwnFolder { get; }
+
+    /// <summary>Where AutoDuty keeps its paths, next to the folder of this plugin.</summary>
+    public string AutoDutyFolder => System.IO.Path.Combine(Svc.PluginInterface.ConfigDirectory.Parent!.FullName, "AutoDuty", "paths");
+
+    public IReadOnlyList<StoredPath> All => this.all;
+
+    public bool IsLoading { get; private set; }
+
+    public int Unreadable { get; private set; }
+
+    public void Reload()
+    {
+        this.IsLoading = true;
+        Task.Run(() =>
+        {
+            try
+            {
+                var unreadable = 0;
+                var read = Read(this.OwnFolder, true, ref unreadable);
+                if (this.config.UseAutoDutyPaths && Directory.Exists(this.AutoDutyFolder))
+                    read.AddRange(Read(this.AutoDutyFolder, false, ref unreadable));
+                this.all = [.. read.OrderBy(x => x.Path.TerritoryId).ThenByDescending(x => x.IsOwn).ThenBy(x => x.Path.Name)];
+                this.Unreadable = unreadable;
+            }
+            catch (Exception e)
+            {
+                Svc.Log.Error(e, "The paths can't be read");
+            }
+            finally
+            {
+                this.IsLoading = false;
+            }
+        });
+    }
+
+    public bool IsEnabled(StoredPath path) => !this.config.DisabledPaths.Contains(path.Id);
+
+    /// <summary>The best path of a duty: an own one first, then the plainest name, since the others are for special ways to play.</summary>
+    public StoredPath? Find(uint territory) => this.all
+        .Where(x => x.Path.TerritoryId == territory && x.Path.IsRunnable && this.IsEnabled(x))
+        .OrderByDescending(x => x.IsOwn)
+        .ThenBy(x => x.Path.Name.Contains('「') || x.Path.Name.Contains("W2W"))
+        .ThenBy(x => x.Path.Name.Length)
+        .FirstOrDefault();
+
+    /// <summary>Returns the name of the file.</summary>
+    public string Save(DutyPath path)
+    {
+        var name = string.Concat(path.Name.Split(System.IO.Path.GetInvalidFileNameChars()));
+        var file = System.IO.Path.Combine(this.OwnFolder, $"({path.TerritoryId}) {name}.json");
+        for (var i = 2; File.Exists(file); i++)
+            file = System.IO.Path.Combine(this.OwnFolder, $"({path.TerritoryId}) {name} {i}.json");
+        File.WriteAllText(file, PathFile.Write(path));
+        this.Reload();
+        return System.IO.Path.GetFileName(file);
+    }
+
+    /// <summary>Only for paths of this plugin.</summary>
+    public void Delete(StoredPath path)
+    {
+        if (!path.IsOwn)
+            return;
+        File.Delete(path.File);
+        this.config.DisabledPaths.Remove(path.Id);
+        this.Reload();
+    }
+
+    private static List<StoredPath> Read(string folder, bool isOwn, ref int unreadable)
+    {
+        var read = new List<StoredPath>();
+        foreach (var file in Directory.EnumerateFiles(folder, "*.json"))
+        {
+            try
+            {
+                var text = File.ReadAllText(file);
+                read.Add(new StoredPath(file, isOwn ? PathFile.Read(text) : AutoDutyPathReader.Read(System.IO.Path.GetFileName(file), text), isOwn));
+            }
+            catch (Exception e) when (e is FormatException or IOException or UnauthorizedAccessException)
+            {
+                unreadable++;
+                Svc.Log.Warning($"{System.IO.Path.GetFileName(file)} can't be read: {e.Message}");
+            }
+        }
+
+        return read;
+    }
+}

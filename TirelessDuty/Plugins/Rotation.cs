@@ -1,0 +1,93 @@
+using Dalamud.Plugin.Ipc;
+
+namespace TirelessDuty.Plugins;
+
+/// <summary>Fights with Wrath Combo or Rotation Solver.</summary>
+internal sealed class Rotation(Configuration config) : IDisposable
+{
+    private const string WrathName = "WrathCombo";
+    private const string SolverName = "RotationSolver";
+
+    /// <summary>Numbers of Wrath Combo's options.</summary>
+    private const int InCombatOnly = 0;
+    private const int AutoRez = 9;
+    private const int AutoCleanse = 11;
+    private const int IncludeNpcs = 12;
+
+    private readonly ICallGateSubscriber<bool> wrathReady = Svc.PluginInterface.GetIpcSubscriber<bool>("WrathCombo.IPCReady");
+    private readonly ICallGateSubscriber<string, string, Guid?> register = Svc.PluginInterface.GetIpcSubscriber<string, string, Guid?>("WrathCombo.RegisterForLease");
+    private readonly ICallGateSubscriber<Guid, bool, int> setState = Svc.PluginInterface.GetIpcSubscriber<Guid, bool, int>("WrathCombo.SetAutoRotationState");
+    private readonly ICallGateSubscriber<Guid, int> setJobReady = Svc.PluginInterface.GetIpcSubscriber<Guid, int>("WrathCombo.SetCurrentJobAutoRotationReady");
+    private readonly ICallGateSubscriber<Guid, object, object, int> setOption = Svc.PluginInterface.GetIpcSubscriber<Guid, object, object, int>("WrathCombo.SetAutoRotationConfigState");
+    private readonly ICallGateSubscriber<Guid, object> release = Svc.PluginInterface.GetIpcSubscriber<Guid, object>("WrathCombo.ReleaseControl");
+
+    private RotationChoice used = RotationChoice.None;
+    private Guid? lease;
+
+    /// <summary>What fights, as it is set up and installed now.</summary>
+    public RotationChoice Choice => config.Rotation switch
+    {
+        RotationChoice.Automatic => Ipc.IsLoaded(WrathName) ? RotationChoice.WrathCombo : Ipc.IsLoaded(SolverName) ? RotationChoice.RotationSolver : RotationChoice.None,
+        var choice => choice,
+    };
+
+    public string? FindProblem() => this.Choice switch
+    {
+        RotationChoice.WrathCombo when !Ipc.IsLoaded(WrathName) => "Wrath Combo isn't installed or switched off.",
+        RotationChoice.RotationSolver when !Ipc.IsLoaded(SolverName) => "Rotation Solver isn't installed or switched off.",
+        RotationChoice.None when config.Rotation == RotationChoice.Automatic => "Neither Wrath Combo nor Rotation Solver is installed, so you have to fight yourself.",
+        _ => null,
+    };
+
+    public void Start()
+    {
+        this.used = this.Choice;
+        if (this.used == RotationChoice.WrathCombo && !this.StartWrath())
+        {
+            Svc.Chat.PrintError("Wrath Combo didn't let Tireless Duty fight. Look at its own settings.", "Tireless Duty");
+            this.used = RotationChoice.None;
+        }
+
+        this.Set(true);
+    }
+
+    public void Set(bool on)
+    {
+        switch (this.used)
+        {
+            case RotationChoice.WrathCombo when this.lease is { } id:
+                Ipc.Ask(() => this.setState.InvokeFunc(id, on), 0);
+                break;
+            case RotationChoice.RotationSolver:
+                Svc.Commands.ProcessCommand(on ? "/rotation Auto" : "/rotation Off");
+                break;
+        }
+    }
+
+    public void Stop()
+    {
+        if (this.used == RotationChoice.RotationSolver)
+            this.Set(false);
+        if (this.lease is { } id)
+            Ipc.Tell(() => this.release.InvokeAction(id));
+        this.lease = null;
+        this.used = RotationChoice.None;
+    }
+
+    public void Dispose() => this.Stop();
+
+    private bool StartWrath()
+    {
+        if (!Ipc.Ask(this.wrathReady.InvokeFunc, false))
+            return false;
+        this.lease ??= Ipc.Ask(() => this.register.InvokeFunc(Svc.PluginInterface.InternalName, "Tireless Duty"), null);
+        if (this.lease is not { } id)
+            return false;
+
+        Ipc.Ask(() => this.setJobReady.InvokeFunc(id), 0);
+        // It never starts a fight by itself: whoever leads does.
+        foreach (var option in (int[])[InCombatOnly, AutoRez, AutoCleanse, IncludeNpcs])
+            Ipc.Ask(() => this.setOption.InvokeFunc(id, option, true), 0);
+        return true;
+    }
+}

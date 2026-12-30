@@ -39,6 +39,19 @@ public class PlanTests
     }
 
     [Fact]
+    public void GoesOnWithoutWhatTheGameRefuses()
+    {
+        var plan = new RunPlan([PlanEntry.Roulette(1, false), PlanEntry.Roulette(2, false)], new StopRules { Repeat = true }, Start);
+        plan.Next(this.Facts());
+        plan.Skip();
+        Assert.Equal(2u, plan.Next(this.Facts()).Entry?.Id);
+        plan.Finish(true);
+        Assert.Equal(2u, plan.Next(this.Facts()).Entry?.Id);
+        plan.Skip();
+        Assert.Null(plan.Next(this.Facts()).Entry);
+    }
+
+    [Fact]
     public void AListWithoutBonusesDoesNotGoRoundForever()
     {
         this.bonuses.Clear();

@@ -73,6 +73,7 @@ public sealed class QueueMachine(QueueOptions options)
 {
     private static readonly TimeSpan SubmitLimit = TimeSpan.FromSeconds(12);
     private static readonly TimeSpan GoneFor = TimeSpan.FromSeconds(6);
+    private static readonly TimeSpan GoneAfterAccepting = TimeSpan.FromSeconds(25);
     private static readonly TimeSpan AcceptAgain = TimeSpan.FromSeconds(3);
 
     private DateTime since;
@@ -210,7 +211,8 @@ public sealed class QueueMachine(QueueOptions options)
         }
 
         this.goneSince ??= game.Now;
-        if (game.Now - this.goneSince < GoneFor)
+        // Once accepted, the loading screen can take a while.
+        if (game.Now - this.goneSince < (this.accepted is null ? GoneFor : GoneAfterAccepting))
             return QueueCommand.None;
 
         this.Outcome = QueueOutcome.CancelledByPlayer;

@@ -1,0 +1,72 @@
+using System.Numerics;
+using Dalamud.Game.ClientState.Conditions;
+using Dalamud.Game.ClientState.Objects.Enums;
+using Dalamud.Game.ClientState.Objects.Types;
+using FFXIVClientStructs.FFXIV.Client.Game;
+using TirelessDuty.Core;
+using TirelessDuty.Game;
+using TirelessDuty.Plugins;
+using GameObject = FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject;
+
+namespace TirelessDuty.Driving;
+
+/// <summary>What the character sees in a duty.</summary>
+internal sealed class World(BossMod bossMod) : IPathWorld
+{
+    /// <summary>The ranks the game gives bosses.</summary>
+    private static readonly byte[] BossRanks = [2, 6];
+
+    private readonly Dictionary<uint, bool> bosses = [];
+
+    public Vector3 Position => Player.Position;
+
+    public uint JobId => Player.JobId;
+
+    public bool InCombat => Player.InCombat;
+
+    public bool InBossFight => this.InCombat && Enemies(60).Any(x => x.StatusFlags.HasFlag(StatusFlags.InCombat) && this.IsBoss(x));
+
+    public bool IsReady => Player.IsReady;
+
+    public bool IsDead => Player.IsDead;
+
+    public bool HasFlag(string name) => Enum.TryParse<ConditionFlag>(name, true, out var flag) && Svc.Condition[flag];
+
+    public unsafe int CountItem(uint itemId) => InventoryManager.Instance()->GetInventoryItemCount(itemId);
+
+    public bool IsWindowOpen(string name) => GameUi.IsOpen(name);
+
+    public int EnemiesWithin(float radius) => Enemies(radius).Count();
+
+    public unsafe WorldObject? Find(uint baseId)
+    {
+        if (Closest(Svc.Objects.Where(x => x.BaseId == baseId)) is not { } found)
+            return null;
+        var native = (GameObject*)found.Address;
+        return new WorldObject(found.Position, found.IsTargetable, native->EventState, native->NamePlateIconId);
+    }
+
+    public bool IsBoss(IBattleNpc npc)
+    {
+        if (this.bosses.TryGetValue(npc.BaseId, out var boss))
+            return boss;
+        var ranked = Svc.Data.GetExcelSheet<Lumina.Excel.Sheets.BNpcBase>().GetRowOrDefault(npc.BaseId) is { } row && BossRanks.Contains(row.Rank);
+        return this.bosses[npc.BaseId] = ranked || bossMod.Knows(npc.BaseId);
+    }
+
+    /// <summary>Enemies that can be attacked, the closest first.</summary>
+    public static IEnumerable<IBattleNpc> Enemies(float radius)
+    {
+        var here = Player.Position;
+        return Svc.Objects.OfType<IBattleNpc>()
+            .Where(x => x is { IsDead: false, IsTargetable: true } && x.StatusFlags.HasFlag(StatusFlags.Hostile) &&
+                        Vector3.Distance(x.Position, here) - x.HitboxRadius <= radius)
+            .OrderBy(x => Vector3.Distance(x.Position, here));
+    }
+
+    public static IGameObject? Closest(IEnumerable<IGameObject> objects)
+    {
+        var here = Player.Position;
+        return objects.OrderByDescending(x => x.IsTargetable).ThenBy(x => Vector3.Distance(x.Position, here)).FirstOrDefault();
+    }
+}

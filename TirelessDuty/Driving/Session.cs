@@ -1,0 +1,718 @@
+using System.Numerics;
+using Dalamud.Game.ClientState.Objects.Enums;
+using Dalamud.Game.DutyState;
+using FFXIVClientStructs.FFXIV.Client.Game.Event;
+using TirelessDuty.Core;
+using TirelessDuty.Game;
+using TirelessDuty.Plugins;
+
+namespace TirelessDuty.Driving;
+
+internal enum Stage
+{
+    Idle,
+    Preparing,
+    Repairing,
+    Queueing,
+    InDuty,
+    Finishing,
+    Leaving,
+    Between,
+}
+
+/// <summary>How a session was asked for.</summary>
+internal sealed record SessionOptions
+{
+    /// <summary>Without repairs and without the commands between two runs, for other plugins that do that themselves.</summary>
+    public bool Bare { get; init; }
+
+    public bool Loot { get; init; } = true;
+
+    public bool Leave { get; init; } = true;
+}
+
+/// <summary>Works through a plan: queues, plays, leaves, tidies up and goes on. Framework thread only.</summary>
+internal sealed class Session : IDisposable
+{
+    /// <summary>The offers to be raised.</summary>
+    private static readonly uint[] RaiseStatuses = [148, 1140];
+
+    /// <summary>Farther apart than a party can be behind a closed ring.</summary>
+    private const float Entrance = 45;
+
+    private static readonly TimeSpan StartLimit = TimeSpan.FromSeconds(90);
+    private static readonly TimeSpan LeaveLimit = TimeSpan.FromMinutes(2);
+    private static readonly TimeSpan CommandLimit = TimeSpan.FromMinutes(10);
+    private static readonly TimeSpan Calm = TimeSpan.FromSeconds(4);
+
+    private readonly Configuration config;
+    private readonly Catalog catalog;
+    private readonly PathLibrary paths;
+    private readonly Navigation navigation;
+    private readonly BossMod bossMod;
+    private readonly Rotation rotation;
+    private readonly DutyFinder finder = new();
+    private readonly World world;
+    private readonly Character character;
+
+    private SessionOptions options = new();
+    private RunPlan? plan;
+    private PlanEntry? entry;
+    private QueueMachine? queue;
+    private bool submitted;
+    private Repair? repair;
+    private IDriver? driver;
+    private EntryMode mode;
+    private bool completed;
+    private bool wasDead;
+    private int deaths;
+    private DateTime deadSince;
+    private DateTime? closedSince;
+    private DateTime stageSince;
+    private DateTime readySince;
+    private DateTime nextLeave;
+    private Queue<string> commands = [];
+    private string? lastProblem;
+    private PathRecorder? learning;
+
+    public Session(Configuration config, Catalog catalog, PathLibrary paths, Navigation navigation, BossMod bossMod, Rotation rotation)
+    {
+        this.config = config;
+        this.catalog = catalog;
+        this.paths = paths;
+        this.navigation = navigation;
+        this.bossMod = bossMod;
+        this.rotation = rotation;
+        this.world = new World(bossMod);
+        this.character = new Character(navigation, bossMod, rotation);
+        Svc.DutyState.DutyCompleted += this.OnCompleted;
+        Svc.DutyState.DutyRecommenced += this.OnRecommenced;
+    }
+
+    public Stage Stage { get; private set; }
+
+    public bool IsRunning => this.Stage != Stage.Idle;
+
+    public string Status { get; private set; } = "Nothing is running";
+
+    public RunPlan? Plan => this.plan;
+
+    public PlanEntry? Entry => this.entry;
+
+    public DutyInfo? Duty { get; private set; }
+
+    public DriveMode? Drive { get; private set; }
+
+    public World World => this.world;
+
+    /// <summary>What happened, the latest last.</summary>
+    public List<(DateTime Time, string Text)> Log { get; } = [];
+
+    /// <summary>Why this list can't be started, or null.</summary>
+    public string? FindProblem(IReadOnlyList<PlanEntry> entries)
+    {
+        if (this.IsRunning)
+            return "Something is running already.";
+        if (entries.Count == 0)
+            return "Add a duty or a roulette first.";
+        if (this.FindPluginProblem() is { } problem)
+            return problem;
+        if (Player.InDuty)
+            return "You are in a duty. Leave it first, or let Tireless Duty play it from here.";
+        foreach (var candidate in entries)
+        {
+            if (candidate is { IsRoulette: true, OnlyForBonus: true } && !Catalog.HasBonus((byte)candidate.Id))
+                continue;
+            if (this.catalog.FindProblem(candidate) is { } reason)
+                return reason;
+        }
+
+        return null;
+    }
+
+    /// <summary>Starts a list. Returns why it can't, or null.</summary>
+    public string? Start(IReadOnlyList<PlanEntry> entries, StopRules rules, SessionOptions? how = null)
+    {
+        if (this.FindProblem(entries) is { } problem)
+            return problem;
+
+        this.Begin([.. entries], rules, how ?? new SessionOptions { Loot = this.config.Loot, Leave = this.config.Leave });
+        this.Go(Stage.Preparing);
+        return null;
+    }
+
+    /// <summary>Plays the duty the player is in already. Returns why it can't, or null.</summary>
+    public string? StartHere()
+    {
+        if (this.IsRunning)
+            return "Something is running already.";
+        if (!Player.InDuty || this.catalog.Duty(Player.CurrentDuty) is not { } duty)
+            return "You aren't in a duty that Tireless Duty knows.";
+        if (this.FindPluginProblem() is { } problem)
+            return problem;
+
+        var found = Player.Companions().Count > 0 ? EntryMode.Matched : duty.HasSupport ? EntryMode.Support : EntryMode.Unrestricted;
+        this.Begin([PlanEntry.Duty(duty.Id, found)], new StopRules(), new SessionOptions { Loot = this.config.Loot, Leave = this.config.Leave });
+        this.entry = this.plan!.Entries[0];
+        this.Go(Stage.InDuty);
+        return null;
+    }
+
+    public void Stop(string reason)
+    {
+        if (!this.IsRunning)
+            return;
+        // Only a queue that was started from here.
+        if (this.Stage == Stage.Queueing && this.submitted && DutyFinder.State is not (ClientQueue.None or ClientQueue.InContent))
+            DutyFinder.Withdraw();
+        this.Release();
+        this.Stage = Stage.Idle;
+        this.Status = reason;
+        this.Write(reason);
+        Svc.Chat.Print(reason, "Tireless Duty");
+    }
+
+    public void Update()
+    {
+        if (!this.IsRunning)
+            return;
+
+        if (!Svc.ClientState.IsLoggedIn)
+        {
+            this.Stop("Stopped, because you logged out.");
+            return;
+        }
+
+        this.finder.Update();
+        switch (this.Stage)
+        {
+            case Stage.Preparing:
+                this.Prepare();
+                break;
+            case Stage.Repairing:
+                if (this.repair!.Update())
+                    this.Go(Stage.Preparing);
+                break;
+            case Stage.Queueing:
+                this.Queue();
+                break;
+            case Stage.InDuty:
+                this.Play();
+                break;
+            case Stage.Finishing:
+                this.Finish();
+                break;
+            case Stage.Leaving:
+                this.Leave();
+                break;
+            case Stage.Between:
+                this.TidyUp();
+                break;
+        }
+    }
+
+    public void Dispose()
+    {
+        Svc.DutyState.DutyCompleted -= this.OnCompleted;
+        Svc.DutyState.DutyRecommenced -= this.OnRecommenced;
+        if (this.IsRunning)
+            this.Stop("Stopped, because Tireless Duty was switched off.");
+        this.finder.Dispose();
+    }
+
+    private string? FindPluginProblem() =>
+        this.navigation.FindProblem() ?? (this.navigation.IsUsedByOthers ? "Tireless Navigation is walking somewhere already. Wait for it, or stop it." : null);
+
+    private void Begin(IReadOnlyList<PlanEntry> entries, StopRules rules, SessionOptions how)
+    {
+        this.options = how;
+        this.plan = new RunPlan(entries, rules, DateTime.UtcNow);
+        this.lastProblem = null;
+        this.repair = null;
+        this.Log.Clear();
+        this.Write("Started");
+    }
+
+    private void Prepare()
+    {
+        if (Player.IsLoading || Player.InDuty || !Player.IsReady || Player.InCombat)
+        {
+            this.Status = "Waiting until you are free";
+            return;
+        }
+
+        if (!this.options.Bare && this.config.RepairGear && this.repair is null && Repair.IsNeeded(this.config.RepairBelow))
+        {
+            this.repair = new Repair(this.config.RepairBelow);
+            this.Status = "Repairing your gear";
+            this.Go(Stage.Repairing);
+            return;
+        }
+
+        if (this.repair is not null && Repair.IsNeeded(this.config.RepairBelow))
+        {
+            if (Player.WorstGear() == 0)
+            {
+                this.Stop("Stopped, because some of your gear is broken and can't be repaired here. Carry Dark Matter or see a mender.");
+                return;
+            }
+
+            this.Write("Your gear couldn't be repaired. Carry Dark Matter or see a mender soon.");
+        }
+
+        var choice = this.plan!.Next(new PlanFacts(DateTime.UtcNow, Player.Level, this.options.Bare ? int.MaxValue : Player.FreeSlots, Catalog.HasBonus));
+        if (choice.Entry is not { } next)
+        {
+            this.Stop(this.lastProblem is null ? choice.Reason : $"{choice.Reason} {this.lastProblem}");
+            return;
+        }
+
+        if (this.catalog.FindProblem(next) is { } problem)
+        {
+            // The rest of the list may still work.
+            this.Skip(next, problem);
+            return;
+        }
+
+        this.entry = next;
+        this.repair = null;
+        this.submitted = false;
+        this.queue = new QueueMachine(new QueueOptions
+        {
+            // With NPCs nobody else is asked.
+            AutoAccept = this.config.AutoAccept || next.Mode == EntryMode.Support,
+            AcceptDelay = TimeSpan.FromSeconds(next.Mode == EntryMode.Matched ? this.config.AcceptDelay : 1),
+            LongestWait = TimeSpan.FromMinutes(next.Mode == EntryMode.Matched ? this.config.LongestWait : 0),
+        });
+        this.Write($"Queueing for {this.catalog.Name(next)}");
+        this.Go(Stage.Queueing);
+    }
+
+    private void Queue()
+    {
+        var command = this.queue!.Update(new QueueSnapshot
+        {
+            Now = DateTime.UtcNow,
+            Queue = DutyFinder.State,
+            InDuty = Player.InDuty && !Player.IsLoading,
+            IsLoading = Player.IsLoading,
+            CanQueue = Player.IsReady && !Player.InCombat,
+            PenaltyMinutes = this.entry!.Mode == EntryMode.Matched ? DutyFinder.PenaltyMinutes : 0,
+            PopProblem = DutyFinder.FindPopProblem(this.entry),
+        });
+
+        switch (command)
+        {
+            case QueueCommand.Submit:
+                this.submitted = true;
+                this.finder.Submit(this.entry);
+                break;
+            case QueueCommand.Accept:
+                DutyFinder.Accept();
+                break;
+            case QueueCommand.Withdraw:
+                DutyFinder.Withdraw();
+                break;
+        }
+
+        var details = DutyFinder.Describe();
+        this.Status = details.Length > 0 ? $"{this.queue.Status}. {details}" : this.queue.Status;
+        switch (this.queue.Outcome)
+        {
+            case QueueOutcome.Entered:
+                this.finder.Finish();
+                this.Go(Stage.InDuty);
+                break;
+            case QueueOutcome.CancelledByPlayer:
+                this.Stop(this.queue.Problem!);
+                break;
+            case QueueOutcome.Failed:
+                this.finder.Finish();
+                this.Skip(this.entry, this.queue.Problem!);
+                this.Go(Stage.Preparing);
+                break;
+        }
+    }
+
+    private void Play()
+    {
+        if (Player.IsLoading)
+            return;
+
+        if (!Player.InDuty)
+        {
+            // Some duties send everyone out by themselves.
+            if (this.completed)
+                this.RunDone();
+            else
+                this.Stop("Stopped, because you left the duty.");
+            return;
+        }
+
+        if (this.completed)
+        {
+            this.navigation.Stop();
+            this.Go(Stage.Finishing);
+            return;
+        }
+
+        if (this.driver is null && !this.EnterDuty())
+            return;
+
+        if (this.HandleDeath())
+            return;
+
+        // The ring at the entrance is closed until everyone is there.
+        if (!this.IsOpen())
+        {
+            this.Status = "Waiting for the duty to start";
+            return;
+        }
+
+        if (this.navigation.MapStatus() is { } map && this.Drive != DriveMode.HandsOff && !Player.InCombat)
+        {
+            this.Status = map;
+            return;
+        }
+
+        this.Observe();
+        this.driver!.Update();
+        this.bossMod.SetMoving(Player.InCombat && this.Drive != DriveMode.HandsOff && !this.navigation.IsWalking);
+        this.Status = this.driver.Status;
+        if (this.driver.Problem is not { } problem)
+            return;
+
+        this.Write(problem);
+        if (this.mode == EntryMode.Matched)
+        {
+            // Nobody is left behind because of a path.
+            this.UseHandsOff(problem + " Please walk on yourself. Tireless Duty goes on fighting.");
+            return;
+        }
+
+        this.Stop($"Stopped: {problem} {this.navigation.DescribeFailure()}".TrimEnd());
+    }
+
+    /// <summary>The ring closes again after a defeat. Nobody tells that it is open in a duty that was joined late.</summary>
+    private bool IsOpen()
+    {
+        if (Svc.DutyState.IsDutyStarted || Player.InCombat)
+        {
+            this.closedSince = null;
+            return true;
+        }
+
+        this.closedSince ??= DateTime.UtcNow;
+        return DateTime.UtcNow - this.closedSince >= StartLimit ||
+               Player.Companions().Any(x => Vector3.Distance(x.Position, Player.Position) > Entrance);
+    }
+
+    private bool EnterDuty()
+    {
+        if (this.catalog.Duty(Player.CurrentDuty) is not { } duty)
+        {
+            if (DateTime.UtcNow - this.stageSince > TimeSpan.FromSeconds(30))
+                this.Stop("Stopped, because Tireless Duty doesn't know this duty.");
+            return false;
+        }
+
+        this.Duty = duty;
+        this.mode = this.entry!.Mode;
+        this.deaths = 0;
+        this.wasDead = false;
+        this.Write($"Entered {duty.Name}");
+        this.rotation.Start();
+        this.bossMod.Start(Player.Role);
+
+        var path = this.paths.Find(duty.TerritoryId);
+        var company = this.mode == EntryMode.Matched && duty.PartySize > 1;
+        this.Drive = DriveRules.Choose(new DriveFacts(duty.Kind, Player.Role, this.mode, path is not null, company, this.config.LeadAsTank));
+        switch (this.Drive)
+        {
+            case DriveMode.Path:
+                var style = new RunStyle(this.mode == EntryMode.Unrestricted, this.config.WallToWall && this.mode != EntryMode.Matched, this.options.Loot);
+                var runner = new PathRunner(new PathCursor(path!.Path, style));
+                if (Svc.DutyState.IsDutyStarted)
+                    runner.StartNear(Player.Position);
+                this.driver = new PathDriver(runner, path.Path.Steps.Count, this.world, this.character);
+                this.Write($"Using the path {path.Path.Name}");
+                break;
+            case DriveMode.Follow:
+                this.driver = new FollowDriver(this.navigation, this.bossMod, this.character, this.config);
+                break;
+            case DriveMode.Arena:
+                this.driver = new ArenaDriver(this.navigation, this.character, TimeSpan.FromSeconds(this.mode == EntryMode.Matched ? this.config.PullDelay : 3));
+                break;
+            default:
+                this.UseHandsOff(path is null
+                    ? $"There is no path for {duty.Name}, so you have to walk yourself. Tireless Duty fights, and learns the way."
+                    : "You lead as the tank, so you have to walk yourself. Tireless Duty fights.");
+                break;
+        }
+
+        if (!this.bossMod.IsAvailable)
+            this.Write("BossMod isn't installed, so nothing is dodged.");
+        if (this.config.LearnPaths && path is null && duty.Kind == DutyKind.Dungeon && !Svc.DutyState.IsDutyStarted)
+            this.learning = new PathRecorder(duty.TerritoryId, $"{duty.Name} (learned)");
+        return true;
+    }
+
+    private void UseHandsOff(string reason)
+    {
+        this.navigation.Stop();
+        this.Drive = DriveMode.HandsOff;
+        this.driver = new HandsOffDriver(reason);
+        Notify(reason);
+    }
+
+    /// <summary>Returns true while the character can't do anything.</summary>
+    private bool HandleDeath()
+    {
+        if (!Player.IsDead)
+        {
+            this.wasDead = false;
+            return false;
+        }
+
+        if (!this.wasDead)
+        {
+            this.wasDead = true;
+            this.deaths++;
+            this.deadSince = DateTime.UtcNow;
+            this.navigation.Stop();
+            this.Write("Defeated");
+        }
+
+        // The path has to know where it happened.
+        if (this.Drive == DriveMode.Path)
+            this.driver!.Update();
+        this.learning?.Observe(this.Look());
+        this.Status = "Defeated. Waiting to get up";
+
+        var company = this.mode == EntryMode.Matched;
+        if (!company && this.config.MostDeaths > 0 && this.deaths > this.config.MostDeaths)
+        {
+            this.lastProblem = $"You were defeated {this.deaths} times.";
+            this.completed = false;
+            this.Go(Stage.Leaving);
+            return true;
+        }
+
+        // With other players only a raise is accepted, since they may still need the character where it is.
+        var raised = Svc.Objects.LocalPlayer?.StatusList.Any(x => RaiseStatuses.Contains(x.StatusId)) == true;
+        if (DateTime.UtcNow - this.deadSince > TimeSpan.FromSeconds(raised ? 2 : 6) && (raised || !company))
+        {
+            this.deadSince = DateTime.UtcNow;
+            GameUi.Answer(true);
+        }
+
+        return true;
+    }
+
+    private void Finish()
+    {
+        if (Player.IsLoading)
+            return;
+        if (!Player.InDuty)
+        {
+            this.RunDone();
+            return;
+        }
+
+        var waited = DateTime.UtcNow - this.stageSince;
+        if (this.options.Loot && Player.IsReady && waited < TimeSpan.FromSeconds(40) && this.character.OpenLastCoffers())
+        {
+            this.Status = "Opening the last coffers";
+            return;
+        }
+
+        this.navigation.Stop();
+        if (waited < TimeSpan.FromSeconds(this.mode == EntryMode.Matched ? this.config.LeaveDelay : 3))
+        {
+            this.Status = "The duty is done. Leaving in a moment";
+            return;
+        }
+
+        if (this.options.Leave)
+        {
+            this.Go(Stage.Leaving);
+            return;
+        }
+
+        this.SaveLearned();
+        this.Stop("The duty is done.");
+    }
+
+    private void Leave()
+    {
+        if (Player.IsLoading)
+            return;
+        if (!Player.InDuty)
+        {
+            if (this.completed)
+                this.RunDone();
+            else
+                this.RunFailed(this.lastProblem ?? "The duty wasn't finished.");
+            return;
+        }
+
+        this.Status = "Leaving the duty";
+        if (DateTime.UtcNow - this.stageSince > LeaveLimit)
+        {
+            this.Stop("Stopped, because the game doesn't let you leave the duty.");
+            return;
+        }
+
+        if (DateTime.UtcNow < this.nextLeave || Player.InCombat || !Player.IsReady && !Player.IsDead || !EventFramework.CanLeaveCurrentContent())
+            return;
+        this.nextLeave = DateTime.UtcNow.AddSeconds(5);
+        EventFramework.LeaveCurrentContent();
+    }
+
+    private void RunDone()
+    {
+        this.SaveLearned();
+        this.plan!.Finish(true);
+        this.lastProblem = null;
+        this.Write($"{this.Duty?.Name ?? "The duty"} is done ({this.plan.Completed} so far)");
+        this.EndRun();
+        this.commands = this.options.Bare || this.plan.Completed % Math.Max(this.config.BetweenEvery, 1) != 0
+            ? []
+            : new Queue<string>(this.config.BetweenRuns.Where(x => x.Trim().Length > 1));
+        this.Go(Stage.Between);
+    }
+
+    private void Skip(PlanEntry refused, string problem)
+    {
+        this.plan!.Skip();
+        this.lastProblem = problem;
+        this.Write($"Left out {this.catalog.Name(refused)}: {problem}");
+    }
+
+    private void RunFailed(string problem)
+    {
+        this.plan!.Finish(false);
+        this.lastProblem = problem;
+        this.Write(problem);
+        this.EndRun();
+        this.Go(Stage.Preparing);
+    }
+
+    /// <summary>Commands such as "/junkaway desynth". They don't say when they are done, so the character has to be idle for a while.</summary>
+    private void TidyUp()
+    {
+        if (!Player.IsLoading && Player.IsReady && !this.navigation.IsUsedByOthers)
+        {
+            if (this.readySince == default)
+                this.readySince = DateTime.UtcNow;
+        }
+        else
+        {
+            this.readySince = default;
+        }
+
+        var idle = this.readySince != default && DateTime.UtcNow - this.readySince >= Calm;
+        if (!idle && DateTime.UtcNow - this.stageSince < CommandLimit)
+            return;
+
+        if (!this.commands.TryDequeue(out var command))
+        {
+            this.Go(Stage.Preparing);
+            return;
+        }
+
+        this.Status = $"Tidying up with {command}";
+        this.Write(this.Status);
+        if (!Svc.Commands.ProcessCommand(command.Trim()))
+            this.Write($"No plugin knows {command}.");
+        this.Go(Stage.Between);
+    }
+
+    private void Observe() => this.learning?.Observe(this.Look());
+
+    /// <summary>What a recorder has to know about this moment.</summary>
+    public Moment Look()
+    {
+        var target = Svc.Targets.Target;
+        // An object is in use when the character is busy with it as the target.
+        var uses = !Player.IsReady && !Player.InCombat && !Player.IsDead && target is { ObjectKind: ObjectKind.EventObj or ObjectKind.Treasure };
+        return new Moment(Player.Position, Player.InCombat, this.world.InBossFight, Player.IsReady, Player.IsDead)
+        {
+            UsedObject = uses ? target!.BaseId : 0,
+            IsCoffer = target?.ObjectKind == ObjectKind.Treasure,
+        };
+    }
+
+    private void SaveLearned()
+    {
+        // A way without a boss isn't the way through a dungeon.
+        if (this.learning is not { Bosses: > 0 } learned)
+            return;
+        this.learning = null;
+        try
+        {
+            var file = this.paths.Save(learned.Finish());
+            // It is only used once the player had a look at it.
+            this.config.DisabledPaths.Add(file);
+            this.config.Save();
+            this.Write("Learned the way. Switch it on under Paths to use it.");
+            Notify($"Learned the way through {this.Duty?.Name}. Switch it on under Paths to use it.");
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            Svc.Log.Error(e, "The learned path can't be saved");
+        }
+    }
+
+    private void EndRun()
+    {
+        this.navigation.Stop();
+        this.rotation.Stop();
+        this.bossMod.Stop();
+        this.driver = null;
+        this.learning = null;
+        this.closedSince = null;
+        this.completed = false;
+        this.Drive = null;
+        this.Duty = null;
+    }
+
+    private void Release()
+    {
+        this.EndRun();
+        this.finder.Finish();
+        this.entry = null;
+        this.queue = null;
+        this.commands.Clear();
+    }
+
+    private void Go(Stage stage)
+    {
+        this.Stage = stage;
+        this.stageSince = DateTime.UtcNow;
+        this.readySince = default;
+        this.nextLeave = default;
+    }
+
+    private void OnCompleted(IDutyStateEventArgs args)
+    {
+        if (this.Stage == Stage.InDuty)
+            this.completed = true;
+    }
+
+    private void OnRecommenced(IDutyStateEventArgs args) => this.driver?.Restart();
+
+    private void Write(string text)
+    {
+        this.Log.Add((DateTime.Now, text));
+        Svc.Log.Information(text);
+    }
+
+    private static void Notify(string text) =>
+        Svc.Notifications.AddNotification(new Dalamud.Interface.ImGuiNotification.Notification
+        {
+            Title = "Tireless Duty",
+            Content = text,
+            InitialDuration = TimeSpan.FromSeconds(12),
+        });
+}

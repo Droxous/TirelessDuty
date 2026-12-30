@@ -1,0 +1,24 @@
+<Project Sdk="Dalamud.NET.Sdk/15.0.0">
+  <PropertyGroup>
+    <Version>0.1.0.0</Version>
+    <Name>Tireless Duty</Name>
+    <Author>Droxous</Author>
+    <Punchline>Queues for dungeons, trials, raids and roulettes, and plays them with NPCs or real parties.</Punchline>
+    <Description>Goes through your duties: with Duty Support, with an unrestricted party, or with other players through the Duty Finder.
+
+- Queues for duties and roulettes, checks what comes up and accepts it.
+- Plays dungeons along a path, follows the tank in real parties, and learns the path while it does.
+- Works through a list of duties, or all of today's roulette bonuses.
+- Walks with Tireless Navigation, runs duties for Tireless, and lets JunkAway tidy up in between.
+
+This version is new and has not been tested in the running game yet. Stay with it, and start with Duty Support.</Description>
+    <RepoUrl>https://github.com/Droxous/TirelessDuty</RepoUrl>
+    <Tags>duty;dungeon;trial;raid;roulette;queue;path</Tags>
+    <CategoryTags>duty;utility</CategoryTags>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\TirelessDuty.Core\TirelessDuty.Core.csproj" />
+    <Content Include="images\icon.png" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>
