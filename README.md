@@ -4,6 +4,15 @@ A Dalamud plugin for FFXIV that queues for duties and plays them: with the game'
 
 > **New, and not tested in the running game yet.** The decisions behind it (paths, queue, list, party) have automatic tests. Everything that touches the game only compiles against the current Dalamud so far. Start with one dungeon in Duty Support and watch it.
 
+## Install
+
+Tireless Duty is part of [Aethervault](https://github.com/Droxous/Aethervault), together with Tireless, Tireless Navigation and JunkAway:
+
+1. Type `/xlsettings` in the game chat and open the **Experimental** tab.
+2. Under **Custom Plugin Repositories**, add this link, click **+**, then save:
+   `https://raw.githubusercontent.com/Droxous/Aethervault/main/repo.json`
+3. Type `/xlplugins`, search for **Tireless Duty** and install it.
+
 ## What it does
 
 - **Queues** for dungeons, trials, raids, alliance raids, guildhests and roulettes. It checks what came up before it accepts: a duty or party setting you didn't ask for is declined. If you leave the queue yourself, it stops.
@@ -110,4 +119,4 @@ dotnet build -c Release
 dotnet test TirelessDuty.Core.Tests
 ```
 
-`TirelessDuty.Core` knows nothing about the game, so it can be tested. `TirelessDuty` is the plugin. A tag such as `v0.1.0` builds a release with `latest.zip` and `repo.json`.
+`TirelessDuty.Core` knows nothing about the game, so it can be tested. `TirelessDuty` is the plugin. Whatever is merged into `main` becomes a release with the next version, and Aethervault offers it in the game within about an hour. For a bigger step, raise the version in `TirelessDuty.csproj`.
