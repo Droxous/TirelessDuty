@@ -4,6 +4,7 @@ using Dalamud.Interface;
 using Dalamud.Interface.Utility.Raii;
 using TirelessDuty.Core;
 using TirelessDuty.Crucible;
+using TirelessDuty.DeepDungeons;
 using TirelessDuty.Driving;
 using TirelessDuty.Plugins;
 using TirelessDuty.Game;
@@ -34,6 +35,7 @@ internal sealed class SettingsPage(App app, Widgets ui)
     ];
 
     private readonly CruciblePanel crucible = new(app, ui);
+    private readonly DeepDungeonPanel deepDungeons = new(app, ui);
     private string profileName = "";
     private string? profileProblem;
     private string? teamProblem;
@@ -52,6 +54,7 @@ internal sealed class SettingsPage(App app, Widgets ui)
         this.DrawTab("Fighting", this.DrawFighting);
         this.DrawTab("Companions", this.DrawCompanions);
         this.DrawTab("Crucible", this.crucible.Draw);
+        this.DrawTab("Deep dungeons", this.deepDungeons.Draw);
         this.DrawTab("Team", this.DrawTeam);
         this.DrawTab("Profiles", this.DrawProfiles);
         this.DrawTab("Messages", this.DrawMessages);

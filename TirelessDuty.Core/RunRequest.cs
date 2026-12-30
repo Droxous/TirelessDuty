@@ -17,6 +17,7 @@ public static class RunRequest
 
     /// <summary>
     /// The duty comes first, by its name, a part of it or the number of its territory. How to enter it and how many runs may follow.
+    /// "palace 51 100" are floors of a deep dungeon.
     /// "leveling" takes the best duty each time, and then the number is the level to reach. "leveling all" does that with every job.
     /// </summary>
     /// <exception cref="FormatException">It isn't clear what is meant.</exception>
@@ -25,6 +26,9 @@ public static class RunRequest
         var words = text.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList();
         if (words.Count == 0)
             throw new FormatException($"Name a duty, for example \"{Example}\".");
+
+        if (ReadFloors(words, duties) is { } floors)
+            return floors;
 
         // Some names end with a number themselves.
         if (Named(string.Join(' ', words), duties) is { } whole)
@@ -58,6 +62,22 @@ public static class RunRequest
         return PlanEntry.Duty(duty.Id, mode ?? UsualMode(duty), number ?? 1);
     }
 
+    /// <summary>"palace 51 100" goes from floor 51 to 100. Null when no deep dungeon is meant.</summary>
+    private static PlanEntry? ReadFloors(List<string> words, IReadOnlyList<DutyInfo> duties)
+    {
+        var numbers = words.Skip(1).Select(x => int.TryParse(x, out var floor) ? floor : -1).ToList();
+        if (numbers.Count > 2 || numbers.Contains(-1) || DeepDungeonFloors.All.FirstOrDefault(x => x.Word.Equals(words[0], StringComparison.OrdinalIgnoreCase)) is not { } dungeon)
+            return null;
+        var from = numbers.Count > 0 ? numbers[0] : 1;
+        var to = numbers.Count > 1 ? numbers[1] : from;
+        if (from < 1 || to < from || to > dungeon.LastFloor)
+            throw new FormatException($"The floors have to be from 1 to {dungeon.LastFloor}, the first one first.");
+        var set = dungeon.SetOf(from);
+        return duties.Any(x => x.Id == set.Duty)
+            ? PlanEntry.Duty(set.Duty, EntryMode.DeepDungeon) with { LastFloor = dungeon.SetOf(to).Last }
+            : throw new FormatException("The game doesn't have these floors.");
+    }
+
     private static DutyInfo? Named(string name, IReadOnlyList<DutyInfo> duties) => uint.TryParse(name, out var territory)
         ? duties.FirstOrDefault(x => x.TerritoryId == territory)
         : duties.FirstOrDefault(x => x.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
@@ -79,6 +99,7 @@ public static class RunRequest
         DutyKind.Variant => EntryMode.Variant,
         DutyKind.Lesson => EntryMode.Lesson,
         DutyKind.Crucible => EntryMode.Crucible,
+        DutyKind.DeepDungeon => EntryMode.DeepDungeon,
         _ => duty.HasSupport ? EntryMode.Support : EntryMode.Unrestricted,
     };
 }

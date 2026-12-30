@@ -2,6 +2,7 @@ using Dalamud.Configuration;
 using TirelessDuty.Chores;
 using TirelessDuty.Core;
 using TirelessDuty.Crucible;
+using TirelessDuty.DeepDungeons;
 using TirelessDuty.Driving;
 using TirelessDuty.Plugins;
 
@@ -137,6 +138,8 @@ public sealed class Configuration : IPluginConfiguration
     public CrucibleSettings Crucible { get; set; } = new();
 
     public PartySettings Parties { get; set; } = new();
+
+    public DeepDungeonSettings DeepDungeon { get; set; } = new();
 
     public int AcceptDelay { get; set; } = 3;
 

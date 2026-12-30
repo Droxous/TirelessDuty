@@ -20,6 +20,15 @@ internal interface IDriver
     void Restart()
     {
     }
+
+    /// <summary>Whether the duty can be over at all when the game says so. Not halfway through the floors of a deep dungeon.</summary>
+    bool MayEnd => true;
+
+    /// <summary>The way out was used, so the duty is done as soon as the player is outside.</summary>
+    bool IsLeaving => false;
+
+    /// <summary>What it means that the player is outside before the duty was done, or null.</summary>
+    string? LeftProblem => null;
 }
 
 /// <summary>Leads along a path.</summary>

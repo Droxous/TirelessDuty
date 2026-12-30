@@ -110,10 +110,13 @@ internal sealed unsafe class DutyFinder : IDisposable
     /// <summary>Compares what is ready with what was asked for. Null when it is right or can't be told.</summary>
     public static string? FindPopProblem(PlanEntry entry, IReadOnlyList<uint> others)
     {
-        if (entry.Mode is not (EntryMode.Matched or EntryMode.Unrestricted) || Info->QueueState != ContentsFinderQueueState.Ready)
+        if (entry.Mode is not (EntryMode.Matched or EntryMode.Unrestricted or EntryMode.DeepDungeon) || Info->QueueState != ContentsFinderQueueState.Ready)
             return null;
 
         var popped = Info->PoppedQueueEntry;
+        // Which floors come up is up to the save.
+        if (entry.Mode == EntryMode.DeepDungeon)
+            return popped.ContentType == ContentsType.Regular && popped.Id != 0 ? DeepDungeonFloors.FindProblem(entry, popped.Id) : null;
         if (popped.ContentType == ContentsType.Regular && !entry.IsRoulette && popped.Id != 0 && popped.Id != entry.Id && !others.Contains(popped.Id))
             return "Another duty came up than the one that was asked for, so it wasn't accepted.";
         if (Info->PoppedContentIsUnrestrictedParty != (entry.Mode == EntryMode.Unrestricted))

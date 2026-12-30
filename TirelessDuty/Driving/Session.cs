@@ -5,6 +5,7 @@ using FFXIVClientStructs.FFXIV.Client.Game.Event;
 using TirelessDuty.Chores;
 using TirelessDuty.Core;
 using TirelessDuty.Crucible;
+using TirelessDuty.DeepDungeons;
 using TirelessDuty.Game;
 using TirelessDuty.Plugins;
 
@@ -317,7 +318,7 @@ internal sealed class Session : IDisposable
         if (this.FindPluginProblem() is { } problem)
             return problem;
 
-        var found = Player.Companions().Count > 0 ? EntryMode.Matched : duty.HasSupport ? EntryMode.Support : EntryMode.Unrestricted;
+        var found = duty.Kind == DutyKind.DeepDungeon ? EntryMode.DeepDungeon : Player.Companions().Count > 0 ? EntryMode.Matched : duty.HasSupport ? EntryMode.Support : EntryMode.Unrestricted;
         this.Begin([PlanEntry.Duty(duty.Id, found)], new StopRules(), new SessionOptions { Loot = this.config.Loot, Leave = this.config.Leave });
         this.entry = this.plan!.Entries[0];
         this.firstStep = step;
@@ -406,6 +407,7 @@ internal sealed class Session : IDisposable
             this.rotation.Set(!on);
         if (!on)
             return;
+        this.entrances.DeepDungeon.Forget();
         this.errands.Interrupt();
         this.bossMod.SetMoving(false);
     }
@@ -504,6 +506,7 @@ internal sealed class Session : IDisposable
         this.startedAs = Svc.PlayerState.ContentId;
         this.plan = new RunPlan(entries, rules, DateTime.UtcNow);
         this.lastProblem = null;
+        this.entrances.DeepDungeon.Forget();
         this.unfit.Clear();
         this.ownGearset = 0;
         this.endReason = null;
@@ -721,8 +724,8 @@ internal sealed class Session : IDisposable
     private void DoChores(ChoreTime time, Action next)
     {
         this.chores = this.options.Bare ? [] : this.ChoreBook.Due(time, this.options.IsMember ? this.runsWithTeam : this.plan!.Completed + this.plan.Failed);
-        // The Crucible is entered where the last run of it ends, so going home in between only costs time.
-        if (time == ChoreTime.Between && this.plan!.Next(this.Facts()).Entry?.Mode == EntryMode.Crucible)
+        // The Crucible and the deep dungeons are entered where the last run of them ends, so going home in between only costs time.
+        if (time == ChoreTime.Between && this.plan!.Next(this.Facts()).Entry?.Mode is EntryMode.Crucible or EntryMode.DeepDungeon)
             this.chores = new Queue<Chore>(this.chores.Where(x => x is not HomeChore));
         this.afterwards = next;
         this.Go(Stage.Chores);
@@ -971,10 +974,10 @@ internal sealed class Session : IDisposable
         if (!Player.InDuty)
         {
             // Some duties send everyone out by themselves.
-            if (this.completed)
+            if (this.completed || this.driver?.IsLeaving == true)
                 this.RunDone();
             else
-                this.Stop("Stopped, because you left the duty.");
+                this.Stop(this.driver?.LeftProblem ?? "Stopped, because you left the duty.");
             return;
         }
 
@@ -1049,7 +1052,8 @@ internal sealed class Session : IDisposable
     /// <summary>The ring closes again after a defeat. Nobody tells that it is open in a duty that was joined late.</summary>
     private bool IsOpen()
     {
-        if (Svc.DutyState.IsDutyStarted || Player.InCombat)
+        // The driver of a deep dungeon tries again by itself when a way is closed.
+        if (Svc.DutyState.IsDutyStarted || Player.InCombat || this.driver is DeepDungeonDriver)
         {
             this.closedSince = null;
             return true;
@@ -1109,7 +1113,7 @@ internal sealed class Session : IDisposable
             this.Drive = DriveMode.Path;
         else if (this.options.IsMember)
             this.Drive = DriveMode.Follow;
-        this.Team.Lead(duty.TerritoryId, this.Drive == DriveMode.Path && duty.Kind != DutyKind.Crucible ? path?.Path : null);
+        this.Team.Lead(duty.TerritoryId, this.Drive == DriveMode.Path && duty.Kind is not (DutyKind.Crucible or DutyKind.DeepDungeon) ? path?.Path : null);
         var notes = path is { File.Length: > 0 } && !isTeam && this.config.RepairPaths ? this.learned.Memory.PathNotes(path.Id) : null;
         var isRisky = notes?.IsDangerous == true || this.config.LearnFromDefeats && this.learned.Memory.CareIn(duty.Id).HasFlag(Care.SmallPulls);
         var style = new RunStyle(this.mode == EntryMode.Unrestricted, !isRisky && this.PullsWallToWall(), this.options.Loot)
@@ -1129,6 +1133,10 @@ internal sealed class Session : IDisposable
             case var _ when duty.Kind == DutyKind.Lesson:
                 this.Drive = DriveMode.Arena;
                 this.driver = new LessonDriver(duty.TerritoryId, this.world, this.character, this.navigation, this.rotation, this.bossMod, () => this.completed = true);
+                break;
+            case var _ when duty.Kind == DutyKind.DeepDungeon && !this.options.IsMember:
+                this.Drive = DriveMode.Path;
+                this.driver = new DeepDungeonDriver(this.config.DeepDungeon, this.entry, duty, this.character, this.navigation, () => this.completed = true);
                 break;
             case DriveMode.Path:
                 var runner = new PathRunner(new PathCursor(path!.Path, style), isTeam ? this.Team.Pace() : null, notes);
@@ -1226,7 +1234,8 @@ internal sealed class Session : IDisposable
         this.learning?.Observe(this.Look());
         this.Status = "Defeated. Waiting to get up";
 
-        var company = this.mode == EntryMode.Matched;
+        // In a deep dungeon nobody gets up alone, and the save depends on what is answered.
+        var company = this.mode is EntryMode.Matched or EntryMode.DeepDungeon;
         if (!company && this.config.MostDeaths > 0 && this.deaths > this.config.MostDeaths)
         {
             this.lastProblem = $"You were defeated {this.deaths} times.";
@@ -1237,7 +1246,7 @@ internal sealed class Session : IDisposable
 
         // With other players only a raise is accepted, since they may still need the character where it is.
         var raised = Svc.Objects.LocalPlayer?.StatusList.Any(x => RaiseStatuses.Contains(x.StatusId)) == true;
-        if (DateTime.UtcNow - this.deadSince > TimeSpan.FromSeconds(raised ? 2 : 6) && (raised || !company || this.Team.AreAllDead()))
+        if (DateTime.UtcNow - this.deadSince > TimeSpan.FromSeconds(raised ? 2 : 6) && (raised || !company || this.mode == EntryMode.Matched && this.Team.AreAllDead()))
         {
             this.deadSince = DateTime.UtcNow;
             GameUi.Answer(true);
@@ -1415,7 +1424,10 @@ internal sealed class Session : IDisposable
         this.SaveLearned();
         this.Reached |= Milestones.Finished | Milestones.Left;
         this.Remember(true);
-        this.plan!.Finish(true);
+        var isWhole = this.Duty is not { } done || DeepDungeonFloors.IsWhole(this.plan!.Current ?? this.entry!, done.Id);
+        this.plan!.Finish(true, isWhole);
+        if (this.Duty is { Kind: DutyKind.DeepDungeon } floors)
+            this.entrances.DeepDungeon.Remember(floors.Id, isWhole);
         this.runsWithTeam++;
         this.lastProblem = null;
         this.Write($"{this.Duty?.Name ?? "The duty"} is done ({this.plan.Completed} so far)");
@@ -1588,6 +1600,7 @@ internal sealed class Session : IDisposable
         this.eating = null;
         this.recovery = Care.None;
         this.dangerSince = null;
+        (this.driver as IDisposable)?.Dispose();
         this.driver = null;
         this.learning = null;
         // Only for the duty it was asked for.
@@ -1631,8 +1644,7 @@ internal sealed class Session : IDisposable
 
     private void OnCompleted(IDutyStateEventArgs args)
     {
-        // A lesson is only done once its reward is taken.
-        if (this.Stage == Stage.InDuty && this.driver is not LessonDriver)
+        if (this.Stage == Stage.InDuty && this.driver?.MayEnd != false)
             this.completed = true;
     }
 

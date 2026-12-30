@@ -15,6 +15,7 @@ internal sealed class DutiesPage(App app, Widgets ui)
         (null, "Roulettes"), (DutyKind.Dungeon, "Dungeons"), (DutyKind.Trial, "Trials"), (DutyKind.Raid, "Raids"),
         (DutyKind.AllianceRaid, "Alliance raids"), (DutyKind.Guildhest, "Guildhests"), (DutyKind.Variant, "Variant dungeons"),
         (DutyKind.Lesson, "Hall of the Novice"), (DutyKind.Crucible, "Crucible"),
+        (DutyKind.DeepDungeon, "Deep dungeons"),
     ];
 
     private static readonly EntryMode[] ForDungeons = [EntryMode.Support, EntryMode.Trust, EntryMode.Squadron, EntryMode.Matched, EntryMode.Unrestricted];
@@ -75,6 +76,7 @@ internal sealed class DutiesPage(App app, Widgets ui)
             DutyKind.Variant => [EntryMode.Variant],
             DutyKind.Lesson => [EntryMode.Lesson],
             DutyKind.Crucible => [EntryMode.Crucible],
+            DutyKind.DeepDungeon => [EntryMode.DeepDungeon],
             _ => ForGroups,
         };
         if (!options.Contains(this.mode))
@@ -271,6 +273,8 @@ internal sealed class DutiesPage(App app, Widgets ui)
             return ("", Theme.Muted);
         if (duty.Kind == DutyKind.Crucible)
             return ("plays the board", Theme.Good);
+        if (duty.Kind == DutyKind.DeepDungeon)
+            return ("clears the floors", Theme.Good);
         return DriveRules.Choose(new DriveFacts(duty.Kind, Player.Role, entry.Mode, hasPath, duty.PartySize > 1, app.Config.LeadAsTank)) switch
         {
             DriveMode.Path => ("leads along a path", Theme.Good),

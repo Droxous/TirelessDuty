@@ -4,6 +4,7 @@ using FFXIVClientStructs.FFXIV.Client.UI;
 using FFXIVClientStructs.FFXIV.Client.UI.Agent;
 using TirelessDuty.Core;
 using TirelessDuty.Crucible;
+using TirelessDuty.DeepDungeons;
 using TirelessDuty.Game;
 
 namespace TirelessDuty.Driving;
@@ -37,6 +38,7 @@ internal sealed class Entrances
         this.catalog = catalog;
         this.errands = errands;
         this.crucible = new CrucibleEntrance(config, errands);
+        this.DeepDungeon = new DeepDungeonEntrance(config, errands);
         try
         {
             Svc.Interop.InitializeFromAttributes(this);
@@ -48,11 +50,13 @@ internal sealed class Entrances
         }
     }
 
+    public DeepDungeonEntrance DeepDungeon { get; }
+
     /// <summary>Everyone who can come along with Trust. Empty until it was read once.</summary>
     public IReadOnlyList<TrustMember> Scions { get; private set; } = [];
 
     /// <summary>Whether this kind of entry has its way in here.</summary>
-    public static bool Has(EntryMode mode) => mode is EntryMode.Trust or EntryMode.Squadron or EntryMode.Variant or EntryMode.Lesson or EntryMode.Crucible;
+    public static bool Has(EntryMode mode) => mode is EntryMode.Trust or EntryMode.Squadron or EntryMode.Variant or EntryMode.Lesson or EntryMode.Crucible or EntryMode.DeepDungeon;
 
     public IEnumerable<Step> Enter(PlanEntry entry, DutyInfo duty) => entry.Mode switch
     {
@@ -61,6 +65,7 @@ internal sealed class Entrances
         EntryMode.Variant => IntoVariant(duty),
         EntryMode.Lesson => this.IntoLesson(duty),
         EntryMode.Crucible => this.crucible.Enter(duty),
+        EntryMode.DeepDungeon => this.DeepDungeon.Enter(entry),
         _ => throw new ArgumentOutOfRangeException(nameof(entry), entry.Mode, null),
     };
 

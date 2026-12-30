@@ -189,7 +189,8 @@ public sealed class RunPlan(IReadOnlyList<PlanEntry> entries, StopRules rules, D
             this.skipped[this.current] = true;
     }
 
-    public void Finish(bool success)
+    /// <param name="isWhole">False when the same entry goes on with the next duty, as a deep dungeon does.</param>
+    public void Finish(bool success, bool isWhole = true)
     {
         var played = this.playing ?? this.current;
         this.playing = null;
@@ -198,7 +199,7 @@ public sealed class RunPlan(IReadOnlyList<PlanEntry> entries, StopRules rules, D
             this.Completed++;
             this.failuresInARow = 0;
             // Leveling and the like end with the goal, and not with a number of runs.
-            if (played < this.left.Length && !entries[played].EndsWithGoal)
+            if (isWhole && played < this.left.Length && !entries[played].EndsWithGoal)
                 this.left[played]--;
         }
         else
