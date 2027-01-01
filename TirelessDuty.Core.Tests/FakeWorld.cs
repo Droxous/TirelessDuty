@@ -25,6 +25,8 @@ internal sealed class FakeWorld : IPathWorld, IPathActions
 
     public bool InBossFight { get; set; }
 
+    public bool IsBossBack { get; set; }
+
     public int Attackers { get; set; }
 
     public bool IsReady { get; set; } = true;
@@ -38,6 +40,12 @@ internal sealed class FakeWorld : IPathWorld, IPathActions
     public WalkState? Walks { get; set; }
 
     public bool IsSearching { get; set; }
+
+    public bool IsMapGrowing { get; set; }
+
+    public bool HasUsed { get; set; } = true;
+
+    public Vector3? EngagedAround { get; private set; }
 
     /// <summary>Places without a way, by their first coordinate.</summary>
     public HashSet<float> Unreachable { get; } = [];
@@ -117,8 +125,9 @@ internal sealed class FakeWorld : IPathWorld, IPathActions
         return true;
     }
 
-    public bool Engage(float radius)
+    public bool Engage(float radius, Vector3? around = null)
     {
+        this.EngagedAround = around;
         if (this.Enemies == 0)
             return false;
         this.Write("engage");

@@ -15,6 +15,9 @@ public interface IPathWorld
     /// <summary>One of the enemies in the current fight is a boss.</summary>
     bool InBossFight { get; }
 
+    /// <summary>The boss of the last fight is still there and has left the fight.</summary>
+    bool IsBossBack { get; }
+
     /// <summary>How many enemies are in the fight.</summary>
     int Attackers { get; }
 

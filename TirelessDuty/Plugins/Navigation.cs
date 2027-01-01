@@ -75,6 +75,7 @@ internal sealed class Navigation : IDisposable
     private static readonly TimeSpan Outdated = TimeSpan.FromMinutes(1);
 
     private readonly WaySearch search = new();
+    private readonly MapGrowth growth = new();
     private DateTime? rebuildAsked;
     private string? news;
     private Task? route;
@@ -90,6 +91,16 @@ internal sealed class Navigation : IDisposable
     /// <summary>Whether it stands because it looks for a way, waits at a gate or for its map.</summary>
     public bool IsSearching => this.rebuildAsked is not null ||
         (this.IsWalking ? Ipc.Ask(this.status.InvokeFunc, "") is "Pathfinding" or "Planning" or "WaitingForMesh" : !this.IsReady || this.MapStatus() is not null);
+
+    /// <summary>Whether the map can be walked on, but its jumps are still missing.</summary>
+    public bool IsMapGrowing
+    {
+        get
+        {
+            this.MapStatus();
+            return this.growth.IsWorthIt;
+        }
+    }
 
     public string? LastFailure { get; private set; }
 
@@ -113,6 +124,7 @@ internal sealed class Navigation : IDisposable
     public string? MapStatus()
     {
         var status = Ipc.Ask(this.mesh.InvokeFunc, default);
+        this.growth.Observe(DateTime.UtcNow, status is { GroundReady: true, JumpsReady: false, IsBuilding: true }, status.Progress);
         if (status.GroundReady)
             return null;
         return status is { IsBuilding: true, Progress: > 0 } ? $"Tireless Navigation is building the map ({status.Progress:P0})" : "Waiting for Tireless Navigation's map";
