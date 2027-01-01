@@ -10,7 +10,7 @@ public sealed class AutoDutyAnswers
     {
         ["Meta.Unsynced"] = ["False", "True"],
         ["Meta.AutoDutyModeEnum"] = ["Looping"],
-        ["Meta.DutyModeEnum"] = ["Support", "Regular", "Trial", "Raid"],
+        ["Meta.DutyModeEnum"] = ["Support", "Regular", "Trial", "Raid", "Variant"],
         ["DutyConfig.AutoExitDuty"] = ["True", "False"],
         // It only leaves a dungeon early when it can't go on.
         ["DutyConfig.OnlyExitWhenDutyDone"] = ["True"],
@@ -37,6 +37,10 @@ public sealed class AutoDutyAnswers
     public bool Loot => this.Get("DutyConfig.LootTreasure") == "True";
 
     /// <summary>Null when it would queue with other players: only someone who knows that they do may start that.</summary>
-    public EntryMode? Mode =>
-        this.Get("Meta.DutyModeEnum") == "Support" ? EntryMode.Support : this.Get("Meta.Unsynced") == "True" ? EntryMode.Unrestricted : null;
+    public EntryMode? Mode => this.Get("Meta.DutyModeEnum") switch
+    {
+        "Support" => EntryMode.Support,
+        "Variant" => EntryMode.Variant,
+        _ => this.Get("Meta.Unsynced") == "True" ? EntryMode.Unrestricted : null,
+    };
 }

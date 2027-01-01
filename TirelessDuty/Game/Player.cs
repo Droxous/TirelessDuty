@@ -41,6 +41,8 @@ internal static unsafe class Player
 
     public static bool InDuty => Svc.Condition[ConditionFlag.BoundByDuty] || Svc.Condition[ConditionFlag.BoundByDuty56] || Svc.Condition[ConditionFlag.BoundByDuty95];
 
+    public static bool InCutscene => Svc.Condition[ConditionFlag.OccupiedInCutSceneEvent] || Svc.Condition[ConditionFlag.WatchingCutscene] || Svc.Condition[ConditionFlag.WatchingCutscene78];
+
     public static bool InCombat => Svc.Condition[ConditionFlag.InCombat];
 
     public static bool IsDead => Svc.Condition[ConditionFlag.Unconscious];
@@ -140,7 +142,7 @@ internal static unsafe class Player
         })];
     }
 
-    /// <summary>The condition of the most worn piece of gear, in percent.</summary>
+    /// <summary>The condition of the most worn piece of gear, in percent. Only zero when it is broken.</summary>
     public static int WorstGear()
     {
         var worn = InventoryManager.Instance()->GetInventoryContainer(InventoryType.EquippedItems);
@@ -155,7 +157,7 @@ internal static unsafe class Player
                 worst = Math.Min(worst, item->Condition);
         }
 
-        return (int)(worst * 100 / FullCondition);
+        return (int)(((worst * 100) + FullCondition - 1) / FullCondition);
     }
 
     public static bool IsMounted => Svc.Condition[ConditionFlag.Mounted];

@@ -208,6 +208,11 @@ internal sealed class Session : IDisposable
     /// <summary>The game didn't take several at once, so it isn't tried again.</summary>
     private bool oneByOne;
     private int queuedWith;
+
+    /// <summary>Something else that keeps the character from going on.</summary>
+    private readonly BusyWatch busy = new();
+    private readonly AutoRetainer retainers = new();
+    private Routine? tidying;
     private DateTime? waitingSince;
     private DateTime wearAgain;
 
@@ -287,7 +292,8 @@ internal sealed class Session : IDisposable
     public DateTime StartedAt { get; private set; }
 
     /// <summary>Why this list can't be started, or null.</summary>
-    public string? FindProblem(IReadOnlyList<PlanEntry> entries)
+    /// <param name="isBare">Without chores, as for another plugin, which then knows right away what is wrong.</param>
+    public string? FindProblem(IReadOnlyList<PlanEntry> entries, bool isBare = false)
     {
         if (this.IsRunning)
             return "Something is running already.";
@@ -311,15 +317,17 @@ internal sealed class Session : IDisposable
                 continue;
             if (this.catalog.FindProblem(this.catalog.Fit(candidate)) is { } reason)
                 return reason;
+            if (isBare && this.FindPathProblem(candidate) is { } unknown)
+                return unknown;
         }
 
-        return null;
+        return isBare && Player.WorstGear() == 0 ? "Some of your gear is broken. Have it repaired first." : null;
     }
 
     /// <summary>Starts a list. Returns why it can't, or null.</summary>
     public string? Start(IReadOnlyList<PlanEntry> entries, StopRules rules, SessionOptions? how = null)
     {
-        if (this.FindProblem(entries) is { } problem)
+        if (this.FindProblem(entries, how is { Bare: true }) is { } problem)
             return problem;
 
         this.Begin([.. entries], rules, how ?? new SessionOptions { Loot = this.config.Loot, Leave = this.config.Leave });
@@ -623,15 +631,11 @@ internal sealed class Session : IDisposable
         if (Player.IsLoading || Player.InDuty || !Player.IsReady || Player.InCombat)
         {
             this.Status = "Waiting until you are free";
+            this.IsBusyTooLong(true);
             return;
         }
 
-        if (Player.WorstGear() == 0)
-        {
-            this.Stop("Stopped, because some of your gear is broken. See a mender, or switch on repairs under Chores.");
-            return;
-        }
-
+        this.EndTidying();
         if (this.endReason is { } known)
         {
             this.EndPlan(known);
@@ -688,6 +692,12 @@ internal sealed class Session : IDisposable
             return;
         }
 
+        if (Player.WorstGear() == 0)
+        {
+            this.Stop("Stopped, because some of your gear is broken. See a mender, or switch on repairs under Chores.");
+            return;
+        }
+
         if (next.IsOpen)
         {
             if ((next.IsWeekly ? this.ResolveTomestones(next) : this.ResolveLeveling(next)) is not { } best)
@@ -696,7 +706,8 @@ internal sealed class Session : IDisposable
         }
 
         this.entry = next;
-        this.queuedWith = Gearsets.Current;
+        // Other gear than that of the gearset was put on, like the stone of a job. Changing back would take the job away.
+        this.queuedWith = Gearsets.IsWorn(Gearsets.Current) ? Gearsets.Current : 0;
         this.waitingSince = null;
         this.together = this.config.QueueTogether && !this.oneByOne && !this.options.IsMember && this.Team.Role == TeamRole.Alone
             ? this.plan.Together(this.Facts(), x => this.catalog.Duty(x.Id) is { IsHighEnd: false } && this.catalog.FindProblem(x) is null)
@@ -757,10 +768,48 @@ internal sealed class Session : IDisposable
 
     /// <summary>The player walks through a dungeon without a path. That doesn't work when nobody is there, or when more is to follow.</summary>
     private string? FindWayProblem(PlanEntry next) =>
-        !this.options.IsMember && !next.IsOpen && next.Mode is not EntryMode.Matched && this.catalog.Duty(next.Id) is { Kind: DutyKind.Dungeon } dungeon &&
-        (this.options.IsAlone || this.options.Bare || this.plan!.Entries.Count > 1 || next.Runs > 1 || next.EndsWithGoal) && this.paths.Find(dungeon.TerritoryId, Player.JobId) is null
-            ? $"There is no path for {dungeon.Name}."
+        !this.options.IsMember && (this.options.IsAlone || this.options.Bare || this.plan!.Entries.Count > 1 || next.Runs > 1 || next.EndsWithGoal) ? this.FindPathProblem(next) : null;
+
+    private string? FindPathProblem(PlanEntry next) =>
+        !next.IsOpen && next.Mode is not EntryMode.Matched && this.catalog.Duty(next.Id) is { Kind: DutyKind.Dungeon } dungeon && this.paths.Find(dungeon.TerritoryId, Player.JobId) is null
+            ? this.paths.Explain(dungeon.Name)
             : null;
+
+    /// <summary>False while the rest of the list only waits to be tried again, and the player may do something else.</summary>
+    private bool IsDue => this.endReason is not null || this.plan!.Next(this.Facts()).Again is null;
+
+    /// <summary>
+    /// Closes forgotten windows after a while, and stops when that doesn't help either. To be called for as long as the character has to be free.
+    /// </summary>
+    /// <param name="isPreparing">Whether the list is asked first if it is the turn of anything.</param>
+    /// <returns>True when it was stopped.</returns>
+    private bool IsBusyTooLong(bool isPreparing = false)
+    {
+        var isBusy = !Player.IsReady && !Player.IsLoading && !Player.InDuty && !Player.InCombat && !Player.InCutscene && (!isPreparing || this.IsDue) && !this.retainers.IsBusy;
+        if (!isBusy)
+            this.EndTidying();
+        else if (!Player.IsDead && this.tidying?.Update(this.Clock) == true)
+            this.tidying = null;
+        switch (this.busy.Update(this.Clock, isBusy, !Player.IsDead))
+        {
+            case BusyAdvice.CloseWindows:
+                this.Write("Something keeps you busy, so open windows are closed");
+                this.tidying = new Routine([this.errands.CloseWindows()]);
+                return false;
+            case BusyAdvice.GiveUp:
+                this.Stop($"Stopped, because you were busy with something else for {BusyWatch.Limit.TotalMinutes:0} minutes.");
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    private void EndTidying()
+    {
+        this.busy.Update(this.Clock, false);
+        this.tidying?.Dispose();
+        this.tidying = null;
+    }
 
     private bool CanPlay(DutyInfo duty) => this.failedDuties.GetValueOrDefault(duty.Id) < TriesPerDuty && this.catalog.IsUnlocked(duty) && this.paths.Find(duty.TerritoryId, Player.JobId) is not null;
 
@@ -865,9 +914,11 @@ internal sealed class Session : IDisposable
         if (Player.IsLoading || !Player.IsReady)
         {
             this.Status = "Waiting until you are free";
+            this.IsBusyTooLong();
             return;
         }
 
+        this.EndTidying();
         if (!this.chores.TryDequeue(out var next))
         {
             this.afterwards!();
@@ -1018,6 +1069,11 @@ internal sealed class Session : IDisposable
         this.WaitUsefully();
         if (this.entering is { IsDone: false } way)
             way.Update(this.Clock);
+        // A penalty takes long enough for something else.
+        if (this.queue!.Phase != QueuePhase.Submitting || this.options.IsMember || this.entry!.Mode == EntryMode.Matched && DutyFinder.PenaltyMinutes > 0)
+            this.EndTidying();
+        else if (this.IsBusyTooLong())
+            return;
 
         var command = this.queue!.Update(new QueueSnapshot
         {
@@ -1879,6 +1935,7 @@ internal sealed class Session : IDisposable
         this.entry = null;
         this.queue = null;
         this.EndEntering();
+        this.EndTidying();
         this.work?.Dispose();
         this.work = null;
         this.chore = null;

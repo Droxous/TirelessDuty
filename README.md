@@ -57,7 +57,7 @@ All of them need the same password. It isn't sent, but what follows isn't encryp
 | Plugin | For |
 |---|---|
 | **Tireless Navigation** | walking. Required |
-| **Tireless** | runs its dungeons here without a change, as long as AutoDuty isn't installed, and does the quests that open a duty |
+| **Tireless** | runs its dungeons here without a change, as long as AutoDuty isn't switched on, and does the quests that open a duty |
 | **Tireless Boss** | dodging, telling when it is safe to walk on, and what defeated you |
 | **JunkAway** | tidying up between runs |
 | **Tireless Shopper** | buying one of your shopping lists. With Knightshopper installed, that does it |
@@ -79,7 +79,7 @@ Tireless Duty comes without paths. It gets them from three places:
 
 1. what it learned while following a party (switch them on under *Paths* after a look),
 2. what you recorded,
-3. the folder of an AutoDuty that you have or had installed. The files are only read. Of the 315 in its current version, 314 consist only of steps that Tireless Duty knows. The other one is shown with the reason.
+3. the folder of an AutoDuty that you have or had installed. Leave AutoDuty on for a few minutes once, until it has downloaded them. They stay when you switch it off or remove it, and for Tireless it has to be off. The files are only read. Of the 315 in its current version, 314 consist only of steps that Tireless Duty knows. The other one is shown with the reason.
 
 You can choose the path for each duty and job, and change it step by step in the editor. The next steps can be drawn into the world.
 

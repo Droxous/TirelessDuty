@@ -260,8 +260,8 @@ public sealed class QueueMachine(QueueOptions options)
         }
 
         this.goneSince ??= game.Now;
-        // Once accepted, the loading screen can take a while.
-        if (game.Now - this.goneSince < (this.accepted is null ? GoneFor : GoneAfterAccepting))
+        // Once accepted, the loading screen can take a while. Somebody else may have accepted it too, without a word.
+        if (game.Now - this.goneSince < (this.accepted is null && this.Phase != QueuePhase.Ready ? GoneFor : GoneAfterAccepting))
             return QueueCommand.None;
 
         if (options.OnlyAccepts)
@@ -271,8 +271,14 @@ public sealed class QueueMachine(QueueOptions options)
         }
 
         // Accepted, and still nothing came. The game lost it, or another player didn't accept.
-        if (this.accepted is not null && options.AutoAccept && this.attempts < options.Attempts)
+        if (this.accepted is not null && options.AutoAccept)
         {
+            if (this.attempts >= options.Attempts)
+            {
+                this.MayWorkLater = true;
+                return this.Fail("The duty was accepted several times, but it never started.");
+            }
+
             this.accepted = this.goneSince = this.queuedSince = null;
             this.submitAt = game.Now + TimeSpan.FromSeconds(5);
             this.Go(QueuePhase.Submitting, game.Now);
