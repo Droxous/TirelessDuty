@@ -76,32 +76,26 @@ public sealed class PathCursor(DutyPath path, RunStyle style)
     }
 
     /// <summary>
-    /// Goes back to where a run continues after everyone was sent to the entrance: the last checkpoint, or else the way
-    /// after the last boss. A boss stays the goal, because the shortcut leads to its arena.
+    /// Goes back to where a run continues after everyone was sent to the entrance: the last checkpoint or the way after the last boss,
+    /// whichever comes later. A boss stays the goal when there is no checkpoint after the one before it, because the shortcut leads to its arena.
     /// </summary>
     public void ReturnFromDeath()
     {
         var from = Math.Min(this.Index, path.Steps.Count - 1);
-        for (var i = from; i >= 0; i--)
+        var atBoss = from >= 0 && path.Steps[from].Kind == StepKind.Boss;
+        for (var i = atBoss ? from - 1 : from; i >= 0; i--)
         {
-            if (path.Steps[i].Kind != StepKind.Checkpoint)
+            if (!this.Counts(path.Steps[i]) || path.Steps[i].Kind is not (StepKind.Checkpoint or StepKind.Boss))
                 continue;
-            this.Index = i;
+            if (path.Steps[i].Kind == StepKind.Checkpoint)
+                this.Index = i;
+            else if (!atBoss)
+                this.Index = i + 1;
             return;
         }
 
-        if (from >= 0 && path.Steps[from].Kind == StepKind.Boss)
-            return;
-
-        for (var i = from - 1; i >= 0; i--)
-        {
-            if (path.Steps[i].Kind != StepKind.Boss)
-                continue;
-            this.Index = i + 1;
-            return;
-        }
-
-        this.Index = 0;
+        if (!atBoss)
+            this.Index = 0;
     }
 
     private bool Counts(PathStep step) =>

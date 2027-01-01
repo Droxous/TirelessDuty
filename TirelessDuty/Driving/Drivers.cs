@@ -80,6 +80,7 @@ internal sealed class PathDriver(PathRunner runner, DutyPath path, World world, 
         this.endedAt = state != RunnerState.Done || Player.InCombat ? null : this.endedAt ?? DateTime.UtcNow;
         this.Status = state == RunnerState.Done ? "At the end of the path" :
             resting ?? (!mayWalk && !Player.InCombat ? "Waiting for the party" :
+            runner.WaitsForMap && !Player.InCombat ? "Waiting until Tireless Navigation knows the jumps here" :
             $"Step {runner.Progress.Number} of {runner.Progress.Count}: {(character.IsOpening ? "Opening a coffer" : Describe(runner.Step))}");
     }
 

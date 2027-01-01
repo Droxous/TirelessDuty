@@ -78,7 +78,8 @@ public class QueueMachineTests
             this.Play(ClientQueue.None, 40);
         }
 
-        Assert.Equal(QueueOutcome.CancelledByPlayer, this.machine.Outcome);
+        // Nobody left the queue, so the rest of the list goes on.
+        Assert.Equal((QueueOutcome.Failed, true, false), (this.machine.Outcome, this.machine.MayWorkLater, this.machine.WasRefused));
     }
 
     [Fact]
@@ -122,8 +123,23 @@ public class QueueMachineTests
         this.Play(ClientQueue.None);
         this.Play(ClientQueue.Queued);
         Assert.Empty(this.Play(ClientQueue.Ready, 40));
+        // The player may have accepted it, and then it loads.
+        this.Play(ClientQueue.None, 20);
+        Assert.Equal(QueueOutcome.Running, this.machine.Outcome);
         this.Play(ClientQueue.None, 10);
         Assert.Equal(QueueOutcome.CancelledByPlayer, this.machine.Outcome);
+    }
+
+    [Fact]
+    public void ADutyThatSomeoneElseAcceptedMayTakeAWhileToLoad()
+    {
+        this.Play(ClientQueue.None);
+        this.Play(ClientQueue.Queued);
+        Assert.Empty(this.Play(ClientQueue.Ready, 1));
+        Assert.Empty(this.Play(ClientQueue.None, 15));
+        this.Play(ClientQueue.None, 30, x => x with { IsLoading = true });
+        this.Play(ClientQueue.InContent, change: x => x with { InDuty = true });
+        Assert.Equal(QueueOutcome.Entered, this.machine.Outcome);
     }
 
     [Fact]

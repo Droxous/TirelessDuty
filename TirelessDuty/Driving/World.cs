@@ -19,6 +19,7 @@ internal sealed class World(BossMod bossMod) : IPathWorld
     private static readonly byte[] BossRanks = [2, 6];
 
     private readonly Dictionary<uint, bool> bosses = [];
+    private ulong lastBoss;
 
     public Vector3 Position => Player.Position;
 
@@ -26,7 +27,18 @@ internal sealed class World(BossMod bossMod) : IPathWorld
 
     public bool InCombat => Player.InCombat;
 
-    public bool InBossFight => this.InCombat && Enemies(60).Any(x => x.StatusFlags.HasFlag(StatusFlags.InCombat) && this.IsBoss(x));
+    public bool InBossFight
+    {
+        get
+        {
+            if (!this.InCombat || Enemies(60).FirstOrDefault(x => x.StatusFlags.HasFlag(StatusFlags.InCombat) && this.IsBoss(x)) is not { } boss)
+                return false;
+            this.lastBoss = boss.GameObjectId;
+            return true;
+        }
+    }
+
+    public bool IsBossBack => !this.InCombat && this.lastBoss != 0 && Enemies(60).Any(x => x.GameObjectId == this.lastBoss && !x.StatusFlags.HasFlag(StatusFlags.InCombat));
 
     public int Attackers => Enemies(60).Count(x => x.StatusFlags.HasFlag(StatusFlags.InCombat));
 
@@ -83,19 +95,24 @@ internal sealed class World(BossMod bossMod) : IPathWorld
         if (this.bosses.TryGetValue(npc.BaseId, out var boss))
             return boss;
         var ranked = Svc.Data.GetExcelSheet<Lumina.Excel.Sheets.BNpcBase>().GetRowOrDefault(npc.BaseId) is { } row && BossRanks.Contains(row.Rank);
-        return this.bosses[npc.BaseId] = ranked || bossMod.Knows(npc.BaseId);
+        // Without the boss plugin nobody can tell yet.
+        return ranked || bossMod.IsAvailable ? this.bosses[npc.BaseId] = ranked || bossMod.Knows(npc.BaseId) : false;
     }
 
     /// <summary>Whom the character fights, or the strongest of them. Null outside of fights.</summary>
     public static IBattleNpc? Opponent() => Enemies(60).Where(x => x.StatusFlags.HasFlag(StatusFlags.InCombat)).MaxBy(x => x.MaxHp);
 
     /// <summary>Enemies that can be attacked, the closest first.</summary>
-    public static IEnumerable<IBattleNpc> Enemies(float radius)
+    /// <param name="around">Counts from this place instead of the character, and leaves out what is far above or below it.</param>
+    public static IEnumerable<IBattleNpc> Enemies(float radius, Vector3? around = null)
     {
         var here = Player.Position;
+        var center = around ?? here;
+        // Places in a path aren't always right on the ground.
+        var height = around is null ? float.MaxValue : Math.Max(radius / 2, 5);
         return Svc.Objects.OfType<IBattleNpc>()
             .Where(x => x is { IsDead: false, IsTargetable: true } && x.StatusFlags.HasFlag(StatusFlags.Hostile) &&
-                        Vector3.Distance(x.Position, here) - x.HitboxRadius <= radius)
+                        Vector3.Distance(x.Position, center) - x.HitboxRadius <= radius && Math.Abs(x.Position.Y - center.Y) <= height)
             .OrderBy(x => Vector3.Distance(x.Position, here));
     }
 

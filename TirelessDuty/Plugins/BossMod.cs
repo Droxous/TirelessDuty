@@ -82,7 +82,13 @@ internal sealed class BossMod : IDisposable
     public bool Knows(uint baseId)
     {
         if (!this.modules.TryGetValue(baseId, out var known))
-            this.modules[baseId] = known = this.IsAvailable && Ipc.Ask(() => this.hasModule.InvokeFunc(baseId), false);
+        {
+            // It may be loaded later.
+            if (!this.IsAvailable)
+                return false;
+            this.modules[baseId] = known = Ipc.Ask(() => this.hasModule.InvokeFunc(baseId), false);
+        }
+
         return known;
     }
 

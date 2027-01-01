@@ -43,16 +43,34 @@ public class MemoryTests
     }
 
     [Fact]
-    public void ADoorIsNeverLeftOutAndNothingGoesOnForever()
+    public void ALostDoorIsNotRememberedAndNothingGoesOnForever()
     {
         var notes = new PathNotes();
         this.world.Unreachable.Add(2);
         var path = Path(Move(1), new PathStep(StepKind.Interact) { At = new Vector3(2, 0, 0), Args = ["5"] }, Move(3));
-        Assert.Equal(RunnerState.Stuck, this.world.Play(Run(path, notes), 300));
+        // What comes behind it can be reached all the same. The next run tries the door again.
+        Assert.Equal(RunnerState.Done, this.world.Play(Run(path, notes), 300));
+        Assert.DoesNotContain(notes.Steps.Values, x => x.Works != Detour.None);
 
         this.world.Unreachable.UnionWith([1, 2, 3, 4, 5, 6, 7, 8]);
         Assert.Equal(RunnerState.Stuck, this.world.Play(Run(Path([.. Enumerable.Range(1, 8).Select(x => Move(x))]), notes), 1200));
         Assert.DoesNotContain(notes.Steps.Values, x => x.Works != Detour.None);
+    }
+
+    [Fact]
+    public void APlaceThatIsNotNeededIsRemembered()
+    {
+        var notes = new PathNotes();
+        this.world.Unreachable.Add(2);
+        var path = Path(Move(1), new PathStep(StepKind.KillInRange) { At = new Vector3(2, 0, 0), Args = ["10"] }, Move(3));
+        Assert.Equal(RunnerState.Done, this.world.Play(Run(path, notes), 120));
+        Assert.Equal(Detour.Here, notes.Find(path, 1)!.Works);
+
+        // The next time it only tries the way, without a new map.
+        this.world.Log.Clear();
+        Assert.Equal(RunnerState.Done, this.world.Play(Run(path, notes), 15));
+        Assert.Contains("walk 2", this.world.Log);
+        Assert.DoesNotContain("rebuild", this.world.Log);
     }
 
     [Fact]

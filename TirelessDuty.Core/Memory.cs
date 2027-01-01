@@ -12,6 +12,9 @@ public enum Detour
 
     /// <summary>Straight on to the next step.</summary>
     Skip,
+
+    /// <summary>Done from where the character stands.</summary>
+    Here,
 }
 
 /// <summary>What happened at one step of a path.</summary>

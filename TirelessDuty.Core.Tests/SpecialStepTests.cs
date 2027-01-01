@@ -14,7 +14,11 @@ public class SpecialStepTests
         this.world.Objects[2001548] = new WorldObject(default, true, 0, 0);
         this.world.Objects[2000214] = new WorldObject(default, true, 0, 0);
         this.world.Objects[2000216] = new WorldObject(default, true, 0, 0);
-        this.world.OnInteract = x => x.IsReady = false;
+        this.world.OnInteract = x =>
+        {
+            x.Objects.Remove(x.Log[^1] == "use 2000214" ? 2000214u : 2000216u);
+            x.IsReady = false;
+        };
         var runner = new PathRunner(new PathCursor(path, new RunStyle(false, false, false)));
         this.world.Play(runner, 1);
         this.world.IsReady = true;

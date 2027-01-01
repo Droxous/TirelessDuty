@@ -28,7 +28,7 @@ internal sealed class CheckUp(App app)
         Add("Walking", app.Navigation.FindProblem(), "Tireless Navigation answers");
         Add("Dodging", app.BossMod.IsAvailable ? null : "Neither Tireless Boss nor BossMod is installed, so nothing is dodged", app.BossMod.Name, CheckResult.Warning);
         Add("Fighting", app.Rotation.FindProblem(), app.Rotation.Choice.ToString());
-        Add("Paths", app.Paths.All.Any(x => x.Path.IsRunnable && app.Paths.IsEnabled(x)) ? null : "There are none. Install AutoDuty for its paths, or record your own",
+        Add("Paths", app.Paths.All.Any(x => x.Path.IsRunnable && app.Paths.IsEnabled(x)) ? null : "There are none. Install AutoDuty and leave it on for a few minutes, until it has loaded its paths. They stay when you switch it off or remove it. You can also record your own",
             $"{app.Paths.All.Count(x => x.Path.IsRunnable && app.Paths.IsEnabled(x))} are switched on");
         if (Player.IsLoggedIn)
         {

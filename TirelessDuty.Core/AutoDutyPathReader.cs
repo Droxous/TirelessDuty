@@ -107,7 +107,8 @@ public static partial class AutoDutyPathReader
             case "treasurecoffer":
                 return Step(StepKind.Treasure);
             case "boss":
-                return Step(StepKind.Boss);
+                // Where its coffer stands.
+                return PathStep.ParsePoint(first.Trim('<', '>')) is null ? Step(StepKind.Boss) : Step(StepKind.Boss, first.Trim('<', '>'));
             case "revival":
                 return Step(StepKind.Checkpoint);
             case "interactable":
@@ -225,7 +226,7 @@ public static partial class AutoDutyPathReader
             case "objectdata" when parts.Length >= 4 && id > 0:
                 return ReadProperty(id, parts[2], parts[3]);
             case "objectspawned" when id > 0:
-                return new SpawnedCondition(id);
+                return parts.Length > 2 && bool.TryParse(parts[2], out var isThere) && !isThere ? new NotCondition(new SpawnedCondition(id)) : new SpawnedCondition(id);
             case "itemcount" when parts.Length >= 4 && id > 0 && Comparisons.Parse(parts[2]) is { } comparison && int.TryParse(parts[3], out var count):
                 return new ItemCondition(id, comparison, count);
             case "getdistancetoplayer" when parts.Length >= 4 && ParsePoint(parts[1]) is { } point &&

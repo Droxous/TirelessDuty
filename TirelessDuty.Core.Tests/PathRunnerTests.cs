@@ -375,7 +375,7 @@ public class PathRunnerTests
 
     [Fact]
     public void AMissingObjectIsSkipped() =>
-        Assert.Equal(RunnerState.Done, this.world.Play(Run(At(1, StepKind.Interact, "7")), 5));
+        Assert.Equal(RunnerState.Done, this.world.Play(Run(At(1, StepKind.Interact, "7")), 12));
 
     [Fact]
     public void RepeatsUntilTheConditionHolds()
@@ -500,9 +500,13 @@ public class PathRunnerTests
     [InlineData(3, 2)]
     [InlineData(1, 1)]
     [InlineData(0, 0)]
-    public void WithoutCheckpointsTheLastBossCounts(int at, int expected)
+    [InlineData(5, 4)]
+    [InlineData(6, 4)]
+    [InlineData(7, 7)]
+    [InlineData(8, 7)]
+    public void TheLaterOfBossAndCheckpointCounts(int at, int expected)
     {
-        var cursor = new PathCursor(new DutyPath(1, "", [Move(1), At(2, StepKind.Boss), Move(3), Move(4)]), Synced);
+        var cursor = new PathCursor(new DutyPath(1, "", [Move(1), At(2, StepKind.Boss), Move(3), Move(4), Do(StepKind.Checkpoint), Move(5), At(6, StepKind.Boss), Move(7), Move(8)]), Synced);
         cursor.Jump(at.ToString());
         cursor.ReturnFromDeath();
         Assert.Equal(expected, cursor.Index);

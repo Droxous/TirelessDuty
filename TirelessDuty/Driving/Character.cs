@@ -51,20 +51,27 @@ internal sealed partial class Character(Navigation navigation, BossMod bossMod, 
     private DateTime nextUse;
     private DateTime nextAttack;
     private DateTime engageAgain;
+    private Vector3? engagedAround;
 
     public WalkState WalkTo(Vector3 point, float within) => navigation.WalkTo(point, within);
 
     public bool IsSearching => navigation.IsSearching;
 
+    public bool IsMapGrowing => navigation.IsMapGrowing;
+
+    public uint? LastUsed { get; private set; }
+
     public void StopWalking() => navigation.Stop();
 
     public bool Interact(IReadOnlyList<uint> baseIds)
     {
+        this.LastUsed = null;
         var here = Player.Position;
         var found = World.Closest(Svc.Objects.Where(x => x.IsTargetable && baseIds.Contains(x.BaseId) && Vector3.Distance(x.Position, here) <= SeesObjects));
         if (found is null)
             return false;
-        this.TryUse(found);
+        if (this.TryUse(found))
+            this.LastUsed = found.BaseId;
         return true;
     }
 
@@ -158,16 +165,24 @@ internal sealed partial class Character(Navigation navigation, BossMod bossMod, 
         return known.Way is { IsCompletedSuccessfully: true, Result: { } length } && length <= radius * Winding;
     }
 
-    public bool Engage(float radius)
+    public bool Engage(float radius, Vector3? around = null)
     {
         var now = DateTime.UtcNow;
-        if (World.Enemies(radius).FirstOrDefault(x => !this.enemies.GaveUp(x.GameObjectId, now)) is not { } enemy)
+        if (around != this.engagedAround)
+        {
+            this.engagedAround = around;
+            this.enemies.Clear();
+        }
+
+        // Around a place of the path, those without a way stay left alone until the next place.
+        var forGood = around is not null;
+        if (World.Enemies(radius, around).FirstOrDefault(x => !this.enemies.GaveUp(x.GameObjectId, now, forGood)) is not { } enemy)
             return false;
         if (now < this.engageAgain || this.Attack(enemy) != WalkState.Failed)
             return true;
         this.engageAgain = now + MeasurePause;
-        // Nothing goes on without a boss.
-        if (!world.IsBoss(enemy) && this.enemies.Failed(enemy.GameObjectId, now))
+        // Nothing goes on without a boss, and a map that isn't finished says nothing.
+        if (!world.IsBoss(enemy) && !navigation.IsMapGrowing && this.enemies.Failed(enemy.GameObjectId, now, forGood))
             Svc.Log.Information("There is no way to {Name} at {Position}, so it is left alone for a while", enemy.Name.TextValue, enemy.Position);
         return true;
     }
