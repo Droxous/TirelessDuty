@@ -6,7 +6,7 @@ using TirelessDuty.Game;
 namespace TirelessDuty.Plugins;
 
 /// <summary>
-/// What other plugins can ask of this one, under "TirelessDuty.". While AutoDuty isn't installed the calls that Tireless makes
+/// What other plugins can ask of this one, under "TirelessDuty.". While AutoDuty isn't switched on the calls that Tireless makes
 /// to it are answered too, so Tireless runs its dungeons here without a change.
 /// </summary>
 internal sealed class Endpoints : IDisposable
@@ -14,10 +14,23 @@ internal sealed class Endpoints : IDisposable
     private const string AutoDuty = "AutoDuty";
     private const int Version = 1;
 
+    /// <summary>What is answered in its place.</summary>
+    private static readonly string[] AutoDutyCalls =
+    [
+        "AutoDuty.ContentHasPath", "AutoDuty.IsStopped", "AutoDuty.Stop", "AutoDuty.GetConfig", "AutoDuty.SetConfig", "AutoDuty.PluginConfig", "AutoDuty.RunForPlugin",
+    ];
+
+    /// <summary>AutoDuty may still be starting. Calls that somebody left behind aren't respected any longer than this.</summary>
+    private static readonly TimeSpan StartLimit = TimeSpan.FromSeconds(30);
+
     private readonly App app;
     private readonly AutoDutyAnswers answers = new();
     private readonly List<ICallGateProvider> own = [];
     private readonly List<ICallGateProvider> forAutoDuty = [];
+    private readonly Lock refreshing = new();
+
+    /// <summary>Since when somebody else answers although AutoDuty isn't on.</summary>
+    private DateTime? takenSince;
 
     public Endpoints(App app)
     {
@@ -36,23 +49,42 @@ internal sealed class Endpoints : IDisposable
 
     public bool AnswersForAutoDuty => this.forAutoDuty.Count > 0;
 
-    /// <summary>To be called when plugins or the settings change.</summary>
+    /// <summary>To be called when plugins or the settings change, and every few seconds because not every change is told.</summary>
     public void Refresh()
     {
-        var installed = Svc.PluginInterface.InstalledPlugins.Any(x => x.InternalName == AutoDuty);
-        var wanted = this.app.Config.AnswerForAutoDuty && !installed;
-        if (wanted == this.AnswersForAutoDuty)
-            return;
+        lock (this.refreshing)
+            this.Settle();
+    }
 
-        if (!wanted)
+    private void Settle()
+    {
+        var isOn = IsAutoDutyOn();
+        if (isOn || !this.app.Config.AnswerForAutoDuty)
         {
+            this.takenSince = null;
             // Its calls are its own by now, so they aren't taken away from it.
-            if (!Ipc.IsLoaded(AutoDuty))
+            if (!isOn)
                 Remove(this.forAutoDuty);
             this.forAutoDuty.Clear();
             return;
         }
 
+        var answered = AutoDutyCalls.Count(IsAnswered);
+        if (this.AnswersForAutoDuty)
+        {
+            // An AutoDuty that ends takes its calls away only after it counts as switched off, and these went with them.
+            if (answered == AutoDutyCalls.Length)
+                return;
+            this.forAutoDuty.Clear();
+        }
+        else if (answered > 0)
+        {
+            this.takenSince ??= DateTime.UtcNow;
+            if (DateTime.UtcNow - this.takenSince < StartLimit)
+                return;
+        }
+
+        this.takenSince = null;
         this.Answer<uint, bool>(this.forAutoDuty, "AutoDuty.ContentHasPath", this.CanPlay);
         this.Answer(this.forAutoDuty, "AutoDuty.IsStopped", () => !this.app.Session.IsRunning);
         this.Act(this.forAutoDuty, "AutoDuty.Stop", () => this.app.Session.Stop("Stopped by another plugin."));
@@ -72,9 +104,20 @@ internal sealed class Endpoints : IDisposable
 
     public void Dispose()
     {
-        Remove(this.own);
-        if (!Ipc.IsLoaded(AutoDuty))
-            Remove(this.forAutoDuty);
+        lock (this.refreshing)
+        {
+            Remove(this.own);
+            if (!IsAutoDutyOn())
+                Remove(this.forAutoDuty);
+        }
+    }
+
+    private static bool IsAutoDutyOn() => Svc.PluginInterface.InstalledPlugins.Any(x => x.InternalName == AutoDuty && x.IsLoaded);
+
+    private static bool IsAnswered(string call)
+    {
+        var gate = Svc.PluginInterface.GetIpcSubscriber<object>(call);
+        return gate.HasFunction || gate.HasAction;
     }
 
     private static SessionOptions ForOthers(bool loot) => new() { Bare = true, Loot = loot };
@@ -89,7 +132,7 @@ internal sealed class Endpoints : IDisposable
         // Only the player decides that the character plays with strangers.
         if ((EntryMode)mode == EntryMode.Matched && !this.app.Config.OthersMayMatch)
             return "Other plugins may not queue with real players. That can be allowed in Tireless Duty's settings.";
-        return this.app.Session.FindProblem([PlanEntry.Duty(duty, (EntryMode)mode)]);
+        return this.app.Session.FindProblem([PlanEntry.Duty(duty, (EntryMode)mode)], true);
     }
 
     private void RunFor(string plugin, uint territory, int runs)

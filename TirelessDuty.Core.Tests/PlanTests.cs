@@ -217,8 +217,10 @@ public class PlanTests
         Assert.Null(answers.Mode);
         Assert.True(answers.Set("Meta.DutyModeEnum", "Support"));
         Assert.Equal(EntryMode.Support, answers.Mode);
-        Assert.False(answers.Set("Meta.DutyModeEnum", "Variant"));
-        Assert.Equal("Support", answers.Get("Meta.DutyModeEnum"));
+        Assert.True(answers.Set("Meta.DutyModeEnum", "Variant"));
+        Assert.Equal(EntryMode.Variant, answers.Mode);
+        Assert.False(answers.Set("Meta.DutyModeEnum", "Squadron"));
+        Assert.Equal("Variant", answers.Get("Meta.DutyModeEnum"));
         Assert.Equal("", answers.Get("Nothing"));
         foreach (var (key, value) in new[] { ("AutoExitDuty", "True"), ("OnlyExitWhenDutyDone", "True"), ("LootTreasure", "False"), ("LootBossTreasureOnly", "False") })
         {

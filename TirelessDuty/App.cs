@@ -185,6 +185,9 @@ internal sealed class App : IDisposable
     private readonly ErrorWatch errors = new();
     private DateTime lastError;
 
+    private static readonly TimeSpan LookEvery = TimeSpan.FromSeconds(2);
+    private DateTime nextLook;
+
     private void OnUpdate(IFramework framework)
     {
         if (!this.errors.IsWaiting(DateTime.UtcNow))
@@ -205,6 +208,13 @@ internal sealed class App : IDisposable
         this.Try(this.TimedStart.Update);
         this.Try(this.CheckUp.Update);
         this.Try(this.Parties.Update);
+        if (DateTime.UtcNow >= this.nextLook)
+        {
+            this.nextLook = DateTime.UtcNow + LookEvery;
+            this.Try(this.endpoints.Refresh);
+            this.Try(this.Paths.LookForNew);
+        }
+
         this.Try(() =>
         {
             Rendering.Hide(this.Config.HideWorld && this.Session is { IsRunning: true, IsPaused: false });

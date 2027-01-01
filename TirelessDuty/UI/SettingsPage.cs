@@ -474,8 +474,8 @@ internal sealed class SettingsPage(App app, Widgets ui)
     {
         ui.SectionTitle("Tireless");
         this.Toggle("Run duties for Tireless", this.Config.AnswerForAutoDuty, x => this.Config.AnswerForAutoDuty = x,
-            "Tireless asks AutoDuty to run its dungeons. Tireless Duty answers in its place, as long as AutoDuty isn't installed.");
-        Widgets.Wrapped(app.AnswersForAutoDuty ? "Tireless Duty answers for AutoDuty now." : this.Config.AnswerForAutoDuty ? "AutoDuty is installed, so it answers itself." : "Off.",
+            "Tireless asks AutoDuty to run its dungeons. Tireless Duty answers in its place, as long as AutoDuty isn't switched on.");
+        Widgets.Wrapped(app.AnswersForAutoDuty ? "Tireless Duty answers for AutoDuty now." : this.Config.AnswerForAutoDuty ? "AutoDuty is switched on, so it answers itself." : "Off.",
             app.AnswersForAutoDuty ? Theme.Good : Theme.Muted);
 
         ui.SectionTitle("Real players");

@@ -8,13 +8,19 @@ internal sealed record StoredPath(string File, DutyPath Path, bool IsOwn)
     public string Id => System.IO.Path.GetFileName(this.File);
 }
 
-/// <summary>The paths of this plugin, and those of an AutoDuty that is installed too.</summary>
+/// <summary>The paths of this plugin, and those of an AutoDuty that is or was installed too.</summary>
 internal sealed class PathLibrary
 {
     private readonly Configuration config;
     private readonly Learned learned;
     private volatile IReadOnlyList<StoredPath> all = [];
     private int reading;
+
+    /// <summary>AutoDuty downloads its paths one after the other.</summary>
+    private static readonly TimeSpan Settled = TimeSpan.FromSeconds(5);
+
+    /// <summary>When the folder of AutoDuty had changed the last time it was read.</summary>
+    private long folderChanged;
 
     public PathLibrary(Configuration config, Learned learned)
     {
@@ -47,7 +53,11 @@ internal sealed class PathLibrary
                 var unreadable = 0;
                 var read = Read(this.OwnFolder, true, ref unreadable);
                 if (this.config.UseAutoDutyPaths && Directory.Exists(this.AutoDutyFolder))
+                {
+                    Volatile.Write(ref this.folderChanged, Directory.GetLastWriteTimeUtc(this.AutoDutyFolder).Ticks);
                     read.AddRange(Read(this.AutoDutyFolder, false, ref unreadable));
+                }
+
                 // Something may have changed in the meantime, and then another one is reading already.
                 if (number != Volatile.Read(ref this.reading))
                     return;
@@ -65,6 +75,23 @@ internal sealed class PathLibrary
             }
         });
     }
+
+    /// <summary>Reads everything again once AutoDuty has brought new paths.</summary>
+    public void LookForNew()
+    {
+        if (this.IsLoading || !this.config.UseAutoDutyPaths || !Directory.Exists(this.AutoDutyFolder))
+            return;
+        var changed = Directory.GetLastWriteTimeUtc(this.AutoDutyFolder);
+        if (changed.Ticks == Volatile.Read(ref this.folderChanged) || DateTime.UtcNow - changed < Settled)
+            return;
+        Volatile.Write(ref this.folderChanged, changed.Ticks);
+        this.Reload();
+    }
+
+    /// <summary>Why there is no way through a dungeon.</summary>
+    public string Explain(string duty) => this.config.UseAutoDutyPaths && this.all.All(x => x.IsOwn)
+        ? $"There is no path for {duty}. Install AutoDuty and leave it on for a few minutes, until it has loaded its paths. They stay when you switch it off or remove it."
+        : $"There is no path for {duty}.";
 
     public bool IsEnabled(StoredPath path) => !this.config.DisabledPaths.Contains(path.Id);
 
