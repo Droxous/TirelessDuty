@@ -246,6 +246,59 @@ public class NoWayTests
     }
 
     [Fact]
+    public void TheOtherLever_StaysAsItIs()
+    {
+        this.world.Objects[2000005] = new WorldObject(default, true, 0, 0);
+        this.world.OnInteract = x =>
+        {
+            x.Objects.Remove(2000005);
+            x.Objects[2000006] = new WorldObject(default, true, 0, 0);
+            x.IsReady = false;
+        };
+        var runner = Run(Do(StepKind.Interact, "2000005", "2000006"), Move(2));
+        this.world.Play(runner, 1);
+        this.world.IsReady = true;
+        this.world.Play(runner, 5);
+        Assert.Contains("walk 2", this.world.Log);
+        Assert.False(this.world.Objects.ContainsKey(2000005));
+        Assert.Single(this.world.Log, x => x.StartsWith("use"));
+    }
+
+    [Fact]
+    public void ABossOutOfReach_GetsAnotherWalkAfterADeath()
+    {
+        this.world.Unreachable.Add(5);
+        this.world.Position = new Vector3(100, 0, 0);
+        this.world.Enemies = 1;
+        var runner = Run(At(5, StepKind.Boss), Move(9));
+        this.world.Play(runner, 60);
+        Assert.Equal("engage", this.world.Log[^1]);
+
+        this.world.IsDead = true;
+        this.world.Play(runner, 1);
+        this.world.IsDead = false;
+        this.world.Position = default;
+        this.world.Unreachable.Clear();
+        this.world.Log.Clear();
+        this.world.Play(runner, 10);
+        Assert.Contains("walk 5", this.world.Log);
+        Assert.Equal(0, runner.Index);
+    }
+
+    [Fact]
+    public void ALongSearchForADoor_EndsWithUsingIt()
+    {
+        this.world.Objects[5] = new WorldObject(default, true, 0, 0);
+        this.world.Walks = WalkState.Walking;
+        this.world.IsSearching = true;
+        var runner = Run(At(2, StepKind.Interact, "5"), Move(3));
+        this.world.Play(runner, 290);
+        Assert.DoesNotContain("use 5", this.world.Log);
+        this.world.Play(runner, 20);
+        Assert.Contains("use 5", this.world.Log);
+    }
+
+    [Fact]
     public void AStrongEnemyFarFromTheBoss_IsNotTheBoss()
     {
         this.world.Walks = WalkState.Walking;

@@ -45,6 +45,8 @@ internal sealed class FakeWorld : IPathWorld, IPathActions
 
     public bool HasUsed { get; set; } = true;
 
+    public uint? LastUsed { get; private set; }
+
     public Vector3? EngagedAround { get; private set; }
 
     /// <summary>Places without a way, by their first coordinate.</summary>
@@ -104,6 +106,7 @@ internal sealed class FakeWorld : IPathWorld, IPathActions
     {
         if (!baseIds.Any(x => this.Find(x) is { IsTargetable: true }))
             return false;
+        this.LastUsed = this.HasUsed ? baseIds.First(x => this.Find(x) is { IsTargetable: true }) : null;
         this.Write("use " + string.Join(",", baseIds));
         this.OnInteract?.Invoke(this);
         return true;

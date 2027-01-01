@@ -59,18 +59,19 @@ internal sealed partial class Character(Navigation navigation, BossMod bossMod, 
 
     public bool IsMapGrowing => navigation.IsMapGrowing;
 
-    public bool HasUsed { get; private set; }
+    public uint? LastUsed { get; private set; }
 
     public void StopWalking() => navigation.Stop();
 
     public bool Interact(IReadOnlyList<uint> baseIds)
     {
-        this.HasUsed = false;
+        this.LastUsed = null;
         var here = Player.Position;
         var found = World.Closest(Svc.Objects.Where(x => x.IsTargetable && baseIds.Contains(x.BaseId) && Vector3.Distance(x.Position, here) <= SeesObjects));
         if (found is null)
             return false;
-        this.HasUsed = this.TryUse(found);
+        if (this.TryUse(found))
+            this.LastUsed = found.BaseId;
         return true;
     }
 
